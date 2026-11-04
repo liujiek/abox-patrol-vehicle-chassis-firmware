@@ -1,0 +1,27 @@
+{
+  "started_at": "2026-11-02T17:40:15.883982+08:00",
+  "probe_serial": 69730334,
+  "mode": "ForceAttachTarget; inhibit retries; background reads only; no halt/reset/go/write",
+  "private_directory": "E:\\1_work\\ChassisCar\\abox-patrol-vehicle-chassis-firmware\\out\\flash\\2026-11-02-can2-passive-174015-878751",
+  "dhcsr_before": "0x1010001",
+  "cpu_halted": false,
+  "vtor": "0x8008000",
+  "flash": {
+    "bytes": 262144,
+    "sha256": "4a78fc1fc88d8030592fa0ed2e45e91b543c3fbbbab77540a7db04cab56c23c1"
+  },
+  "version_marker": "PATROL_VEHICLE_CHASSIS_FW_VERSION=patrol-chassis-0.2.105",
+  "ram": {
+    "bytes": 65536,
+    "sha256": "55a7aeb401f38a5334f9ede8899608b0f7ce8874520520adc278842065beba4e"
+  },
+  "can2_registers": {
+    "MCR": "0x10060",
+    "MSR": "0xc00",
+    "RF0R": "0x0",
+    "ESR": "0x0",
+    "BTR": "0x1e0003"
+  },
+  "dhcsr_after": "0x1010001",
+  "finished_at": "2026-11-02T17:40:20.485006+08:00"
+}

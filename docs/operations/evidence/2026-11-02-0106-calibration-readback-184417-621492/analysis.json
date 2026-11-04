@@ -1,0 +1,36 @@
+{
+  "product": "patrol_vehicle_chassis",
+  "recorded_at": "2026-11-02T18:44:17.621492+08:00",
+  "evidence_type": "Operator-supplied screenshot following the requested power-cycle verification",
+  "observed_fields": {
+    "result": 0,
+    "phase": 0,
+    "phase_name": "IDLE",
+    "token": 0,
+    "driver_raw": 0,
+    "encoder_raw": 0,
+    "saved_center": -83815,
+    "active": false,
+    "calibrated": true,
+    "power_on": false,
+    "motion_flags": 2,
+    "stop_reason": 5,
+    "feedback_age_ms": 252,
+    "steering_online": true,
+    "drive_online": true,
+    "left_rpm": 0
+  },
+  "interpretation": [
+    "Saved center matches the preceding successful commit and independent encoder reads zero.",
+    "Flags=2 includes calibrated but no power-on, ready, session, or fault-latched bit.",
+    "Stop reason 5 is NODE_OFFLINE; both current node-online fields are true. The stored reason alone cannot establish a current offline condition.",
+    "Driver raw zero with power command off can be a cached/placeholder value, not a fresh motor position."
+  ],
+  "verification_boundary": {
+    "complete_physical_power_cycle_explicitly_confirmed": false,
+    "note": "The screenshot contains no power-off duration or boot evidence. If the operator followed the preceding full vehicle power-cycle instruction, these are the expected persistence results. Do not independently claim the physical cycle is proven.",
+    "actual_motion_tested": false,
+    "target_access_performed": false,
+    "running_firmware_hash_reverified": false
+  }
+}

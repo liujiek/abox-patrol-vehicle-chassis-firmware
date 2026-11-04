@@ -41,6 +41,8 @@ typedef struct {
     uint8_t angle_pair_valid; /* Time-aligned samples for centering boundaries, not a normal-motion gate. */
     int16_t left_actual_rpm;
     int16_t right_actual_rpm;
+    uint8_t steering_angle_unavailable; /* Uses former padding; unavailable is a motion gate, not a range fault. */
+    uint8_t motion_inhibited; /* Exclusive maintenance preparation/session. Stop remains accepted. */
     int32_t steering_actual_mdeg;
     int32_t encoder_actual_mdeg;
     uint32_t feedback_ms;
@@ -80,7 +82,7 @@ void ChassisControl_RequestFault(ChassisControl* control, ChassisStopReason reas
 void ChassisControl_CompleteFaultStop(ChassisControl* control);
 // 设置内部行走禁用状态，不撤销转向授权。激活时立即清零行走与待换向目标，保留最近非零方向以防解除后绕过换向检查；当前不绑定 T12 B 键。
 void ChassisControl_SetDriveBrake(ChassisControl* control, uint8_t active);
-// 返回阻止正常运动的首个安全原因。在运行期门禁基础上检查标定、编码器规格、量程、电源就绪和双角度偏差；偏差超过 2000 mdeg 即拒绝运动。
+// 返回正常运动的首个阻断原因。独立编码器量程始终检查；电机硬范围只使用有效运行坐标，坐标未就绪与维护占用仅禁止运动。
 ChassisStopReason ChassisControl_SafetyReason(const ChassisControl* control, uint32_t now_ms);
 // 查询运行期故障、通信与反馈时效门禁。依次检查锁存、节点在线、Bus-Off、驱动故障、OTA 与反馈超时；标定和角度门禁由完整检查函数补充。
 ChassisStopReason ChassisControl_RuntimeSafetyReason(const ChassisControl* control, uint32_t now_ms);

@@ -1,0 +1,456 @@
+{
+  "version": "patrol-chassis-0.2.105",
+  "app_sha256": "beebf1bb839ba5ddaa79a93b51da44e51eaba23b26fce8bbacb2ab32d4962cbd",
+  "app_bytes": 157260,
+  "elf": "E:\\1_work\\ChassisCar\\abox-patrol-vehicle-chassis-firmware\\build\\Release\\Patrol_Vehicle_Chassis_App.elf",
+  "elf_sha256": "c9cf5f5748c59afd38c40d4c62b4d012cf7de02a559286b14003325c0f77e592",
+  "source_checks": {
+    "patrol_can_remote.c": {
+      "object_sections_match": true,
+      "sha256": "6976b7115e8c04239b7fc83bd5374d459aa5d27a6cb330185d6414c5d0e52a5e"
+    },
+    "patrol_phy_remote.c": {
+      "object_sections_match": true,
+      "sha256": "669a83a3f6f331a559810e47ba6a7fcccb661880c4d5ac107c16e2fe1522f0bc"
+    },
+    "patrol_runtime.c": {
+      "object_sections_match": true,
+      "sha256": "83ea4126919abe7d0d75f0b676ff0d4d695bb997ae8e6b471b13aa85ec5a37d5"
+    },
+    "remote_service.c": {
+      "object_sections_match": true,
+      "sha256": "122c977d651176b27b70a3c7e0fa04cfc9d0e40aca9072df82b467cdf7e3d6fa"
+    },
+    "patrol_rtos.c": {
+      "object_sections_match": true,
+      "sha256": "096d2abc202af1e236134ff294b3a3b35bbee7ae513c43c4e13c476f73d617ad"
+    }
+  },
+  "fields": {
+    "requested_rpm": {
+      "address": 536903968,
+      "bytes": 2,
+      "signed": true,
+      "expression": "g_control.requested_rpm"
+    },
+    "target_rpm": {
+      "address": 536903970,
+      "bytes": 2,
+      "signed": true,
+      "expression": "g_control.target_rpm"
+    },
+    "target_steering_mdeg": {
+      "address": 536903972,
+      "bytes": 4,
+      "signed": true,
+      "expression": "g_control.target_steering_mdeg"
+    },
+    "session_active": {
+      "address": 536903978,
+      "bytes": 1,
+      "signed": false,
+      "expression": "g_control.session_active"
+    },
+    "enable_request": {
+      "address": 536903981,
+      "bytes": 1,
+      "signed": false,
+      "expression": "g_control.enable_request"
+    },
+    "fault_latched": {
+      "address": 536903982,
+      "bytes": 1,
+      "signed": false,
+      "expression": "g_control.fault_latched"
+    },
+    "fault_pending": {
+      "address": 536903985,
+      "bytes": 1,
+      "signed": false,
+      "expression": "g_control.fault_pending"
+    },
+    "stop_reason": {
+      "address": 536903986,
+      "bytes": 1,
+      "signed": false,
+      "expression": "g_control.stop_reason"
+    },
+    "fb_calibrated": {
+      "address": 536903988,
+      "bytes": 1,
+      "signed": false,
+      "expression": "g_control.feedback.calibrated"
+    },
+    "fb_steering_online": {
+      "address": 536903989,
+      "bytes": 1,
+      "signed": false,
+      "expression": "g_control.feedback.steering_online"
+    },
+    "fb_drive_online": {
+      "address": 536903990,
+      "bytes": 1,
+      "signed": false,
+      "expression": "g_control.feedback.drive_online"
+    },
+    "fb_can_bus_off": {
+      "address": 536903991,
+      "bytes": 1,
+      "signed": false,
+      "expression": "g_control.feedback.can_bus_off"
+    },
+    "fb_drive_fault": {
+      "address": 536903992,
+      "bytes": 1,
+      "signed": false,
+      "expression": "g_control.feedback.drive_fault"
+    },
+    "fb_ota_busy": {
+      "address": 536903993,
+      "bytes": 1,
+      "signed": false,
+      "expression": "g_control.feedback.ota_busy"
+    },
+    "fb_power_ready": {
+      "address": 536903994,
+      "bytes": 1,
+      "signed": false,
+      "expression": "g_control.feedback.power_ready"
+    },
+    "fb_encoder_range_valid": {
+      "address": 536903995,
+      "bytes": 1,
+      "signed": false,
+      "expression": "g_control.feedback.encoder_range_valid"
+    },
+    "fb_encoder_profile_ready": {
+      "address": 536903996,
+      "bytes": 1,
+      "signed": false,
+      "expression": "g_control.feedback.encoder_profile_ready"
+    },
+    "fb_left_actual_rpm": {
+      "address": 536903998,
+      "bytes": 2,
+      "signed": true,
+      "expression": "g_control.feedback.left_actual_rpm"
+    },
+    "fb_right_actual_rpm": {
+      "address": 536904000,
+      "bytes": 2,
+      "signed": true,
+      "expression": "g_control.feedback.right_actual_rpm"
+    },
+    "fb_steering_actual_mdeg": {
+      "address": 536904004,
+      "bytes": 4,
+      "signed": true,
+      "expression": "g_control.feedback.steering_actual_mdeg"
+    },
+    "fb_encoder_actual_mdeg": {
+      "address": 536904008,
+      "bytes": 4,
+      "signed": true,
+      "expression": "g_control.feedback.encoder_actual_mdeg"
+    },
+    "fb_feedback_ms": {
+      "address": 536904012,
+      "bytes": 4,
+      "signed": false,
+      "expression": "g_control.feedback.feedback_ms"
+    },
+    "diagnostics_encoder_ms": {
+      "address": 536905056,
+      "bytes": 4,
+      "signed": false,
+      "expression": "g_motion.diagnostics.encoder_ms"
+    },
+    "diagnostics_encoder_seen": {
+      "address": 536905181,
+      "bytes": 1,
+      "signed": false,
+      "expression": "g_motion.diagnostics.encoder_seen"
+    },
+    "diagnostics_encoder_config_valid": {
+      "address": 536905182,
+      "bytes": 1,
+      "signed": false,
+      "expression": "g_motion.diagnostics.encoder_config_valid"
+    },
+    "diagnostics_steering_position_ms": {
+      "address": 536905040,
+      "bytes": 4,
+      "signed": false,
+      "expression": "g_motion.diagnostics.steering_position_ms"
+    },
+    "diagnostics_steering_heartbeat_ms": {
+      "address": 536905024,
+      "bytes": 4,
+      "signed": false,
+      "expression": "g_motion.diagnostics.steering_heartbeat_ms"
+    },
+    "diagnostics_drive_heartbeat_ms": {
+      "address": 536905028,
+      "bytes": 4,
+      "signed": false,
+      "expression": "g_motion.diagnostics.drive_heartbeat_ms"
+    },
+    "diagnostics_left_rpm_ms": {
+      "address": 536905048,
+      "bytes": 4,
+      "signed": false,
+      "expression": "g_motion.diagnostics.left_rpm_ms"
+    },
+    "diagnostics_right_rpm_ms": {
+      "address": 536905052,
+      "bytes": 4,
+      "signed": false,
+      "expression": "g_motion.diagnostics.right_rpm_ms"
+    },
+    "diagnostics_drive_objects[0]": {
+      "address": 536905128,
+      "bytes": 4,
+      "signed": false,
+      "expression": "g_motion.diagnostics.drive_objects[0]"
+    },
+    "diagnostics_drive_objects[1]": {
+      "address": 536905132,
+      "bytes": 4,
+      "signed": false,
+      "expression": "g_motion.diagnostics.drive_objects[1]"
+    },
+    "diagnostics_can_rx_count": {
+      "address": 536905016,
+      "bytes": 4,
+      "signed": false,
+      "expression": "g_motion.diagnostics.can_rx_count"
+    },
+    "bench_phase": {
+      "address": 536905244,
+      "bytes": 1,
+      "signed": false,
+      "expression": "g_motion.bench.phase"
+    },
+    "bench_step": {
+      "address": 536905245,
+      "bytes": 1,
+      "signed": false,
+      "expression": "g_motion.bench.step"
+    },
+    "bench_fault": {
+      "address": 536905276,
+      "bytes": 4,
+      "signed": false,
+      "expression": "g_motion.bench.fault"
+    },
+    "drive_phase": {
+      "address": 536905336,
+      "bytes": 1,
+      "signed": false,
+      "expression": "g_motion.drive.phase"
+    },
+    "drive_step": {
+      "address": 536905337,
+      "bytes": 1,
+      "signed": false,
+      "expression": "g_motion.drive.step"
+    },
+    "drive_fault": {
+      "address": 536905368,
+      "bytes": 4,
+      "signed": false,
+      "expression": "g_motion.drive.fault"
+    },
+    "feedback_gate_mask": {
+      "address": 536905388,
+      "bytes": 2,
+      "signed": false,
+      "expression": "g_motion.feedback_gate_mask"
+    },
+    "coordinate_valid": {
+      "address": 536905392,
+      "bytes": 1,
+      "signed": false,
+      "expression": "g_motion.coordinate.valid"
+    },
+    "center_cal_phase": {
+      "address": 536905444,
+      "bytes": 1,
+      "signed": false,
+      "expression": "g_motion.center_cal.phase"
+    },
+    "can2_hal_error": {
+      "address": 536874924,
+      "bytes": 4,
+      "signed": false,
+      "expression": "hcan2.ErrorCode"
+    },
+    "cfg_steering_center_count": {
+      "address": 536878652,
+      "bytes": 4,
+      "signed": true,
+      "expression": "g_patrol_config.steering_center_count"
+    },
+    "cfg_absolute_center_count": {
+      "address": 536878656,
+      "bytes": 4,
+      "signed": false,
+      "expression": "g_patrol_config.absolute_center_count"
+    },
+    "cfg_steering_counts_per_degree_milli": {
+      "address": 536878672,
+      "bytes": 4,
+      "signed": false,
+      "expression": "g_patrol_config.steering_counts_per_degree_milli"
+    },
+    "cfg_absolute_counts_per_degree_milli": {
+      "address": 536878660,
+      "bytes": 4,
+      "signed": false,
+      "expression": "g_patrol_config.absolute_counts_per_degree_milli"
+    },
+    "cfg_steering_direction": {
+      "address": 536878666,
+      "bytes": 1,
+      "signed": true,
+      "expression": "g_patrol_config.steering_direction"
+    },
+    "cfg_absolute_direction": {
+      "address": 536878667,
+      "bytes": 1,
+      "signed": true,
+      "expression": "g_patrol_config.absolute_direction"
+    },
+    "runtime_center": {
+      "address": 536905412,
+      "bytes": 4,
+      "signed": true,
+      "expression": "g_motion.coordinate.runtime_center"
+    },
+    "encoder_raw": {
+      "address": 536905112,
+      "bytes": 4,
+      "signed": false,
+      "expression": "g_motion.diagnostics.encoder_count"
+    },
+    "driver_raw": {
+      "address": 536905116,
+      "bytes": 4,
+      "signed": true,
+      "expression": "g_motion.diagnostics.steering_position_count"
+    },
+    "tick_ms": {
+      "address": 536871452,
+      "bytes": 4,
+      "signed": false,
+      "expression": "uwTick"
+    },
+    "power_command": {
+      "address": 536904736,
+      "bytes": 1,
+      "signed": false,
+      "expression": "g_commanded_on"
+    },
+    "can1_raw": {
+      "address": 536905656,
+      "bytes": 4,
+      "signed": false,
+      "expression": "g_can_raw_rx_count"
+    },
+    "can2_raw": {
+      "address": 536905660,
+      "bytes": 4,
+      "signed": false,
+      "expression": "g_can_raw_rx_count"
+    },
+    "rx_overflow": {
+      "address": 536905664,
+      "bytes": 4,
+      "signed": false,
+      "expression": "g_can_rx_overflow_count"
+    },
+    "can_started": {
+      "address": 536905654,
+      "bytes": 1,
+      "signed": false,
+      "expression": "g_can_started"
+    },
+    "t12_switch_seen": {
+      "address": 536897288,
+      "bytes": 1,
+      "signed": false,
+      "expression": "switch_seen"
+    },
+    "t12_last_switch_ms": {
+      "address": 536897284,
+      "bytes": 4,
+      "signed": false,
+      "expression": "last_switch_ms"
+    },
+    "t12_last_enable": {
+      "address": 536897290,
+      "bytes": 1,
+      "signed": false,
+      "expression": "last_enable"
+    },
+    "keyboard_reply_code": {
+      "address": 536897270,
+      "bytes": 1,
+      "signed": false,
+      "expression": "reply_code"
+    },
+    "keyboard_reply_seq": {
+      "address": 536897274,
+      "bytes": 2,
+      "signed": false,
+      "expression": "reply_seq"
+    },
+    "keyboard_last_seq": {
+      "address": 536897276,
+      "bytes": 2,
+      "signed": false,
+      "expression": "last_seq"
+    },
+    "keyboard_have_sequence": {
+      "address": 536897272,
+      "bytes": 1,
+      "signed": false,
+      "expression": "have_sequence"
+    },
+    "keyboard_reply_pending": {
+      "address": 536897271,
+      "bytes": 1,
+      "signed": false,
+      "expression": "reply_pending"
+    },
+    "t12_armed": {
+      "address": 536897296,
+      "bytes": 1,
+      "signed": false,
+      "expression": "patrol_phy_remote.c.obj:armed"
+    },
+    "t12_control_seq": {
+      "address": 536897300,
+      "bytes": 4,
+      "signed": false,
+      "expression": "patrol_phy_remote.c.obj:control_seq"
+    },
+    "keyboard_armed": {
+      "address": 536897273,
+      "bytes": 1,
+      "signed": false,
+      "expression": "patrol_can_remote.c.obj:armed"
+    },
+    "keyboard_control_seq": {
+      "address": 536897280,
+      "bytes": 4,
+      "signed": false,
+      "expression": "patrol_can_remote.c.obj:control_seq"
+    },
+    "session_id": {
+      "address": 536903912,
+      "bytes": 40,
+      "string": true
+    }
+  }
+}

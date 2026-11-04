@@ -1,0 +1,48 @@
+{
+  "product": "top_flying_wing",
+  "version": "top-flying-wing-1.1.9",
+  "source_directory": "E:\\1_work\\Ding_Fei_Yi\\TopFlyingWing_Latest_Merged_20261030\\dist",
+  "validation": "Release build, frozen Boot contract, complete release validation, copied bytes and split State A/B verified; no hardware flashing performed",
+  "artifacts": [
+    {
+      "file": "20261103_Full_0x08000000.bin",
+      "source_file": "TopFlyingWing_Full.bin",
+      "load_address": "0x08000000",
+      "size": 260096,
+      "sha256": "c8cbcef02ec614c182266c6b1f041e3459ad58a2a7054ae8f57509839af8f602"
+    },
+    {
+      "file": "20261103_Boot_0x08000000.bin",
+      "source_file": "ABox_Boot.bin",
+      "load_address": "0x08000000",
+      "size": 32768,
+      "sha256": "981409ef107d5f5c56a1a80fce107c0292e2c1165668c0279ba6158f24a61c63"
+    },
+    {
+      "file": "20261103_App_0x08008000.bin",
+      "source_file": "TopFlyingWing_App.bin",
+      "load_address": "0x08008000",
+      "size": 138004,
+      "sha256": "a03f7f62188e3421c3b73a36222b56c0a7c34b2638ab1d39f5032251875aa6ff"
+    },
+    {
+      "file": "20261103_StateAB_0x0803E800.bin",
+      "source_file": "TopFlyingWing_BootState.bin",
+      "load_address": "0x0803E800",
+      "size": 4096,
+      "sha256": "4113227ff7fa437c5a586b0b791a85a1fb01121e41616ed6828967fb2d646abb"
+    },
+    {
+      "file": "20261103_StateA_0x0803E800.bin",
+      "load_address": "0x0803E800",
+      "size": 2048,
+      "sha256": "1873f1afc64b8bba3d3adca3559dfe1f838c5d7f5bb7eb061589f9b08d9f3d71"
+    },
+    {
+      "file": "20261103_StateB_0x0803F000.bin",
+      "load_address": "0x0803F000",
+      "size": 2048,
+      "sha256": "d0ff1b294b5288d1ae1421eadf5b2d38a8752b76d472ff30bed9028e25b1c5b8"
+    }
+  ]
+}

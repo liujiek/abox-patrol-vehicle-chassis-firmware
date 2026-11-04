@@ -1,0 +1,31 @@
+{
+  "product": "patrol_vehicle_chassis",
+  "recorded_at": "2026-11-02T18:42:20.770994+08:00",
+  "evidence_type": "Operator-supplied terminal screenshot; no target access in this follow-up",
+  "firmware_installation": "Operator reports numeric package 0106 installed; exact running firmware hash not independently re-read in this follow-up",
+  "script_version": "1.2.0",
+  "observed_output": {
+    "session_token": 1,
+    "ready_driver_raw": -83815,
+    "ready_encoder_raw": 3,
+    "captured_driver_center": -83815,
+    "saved_driver_center": -83815,
+    "center_readback_delta": 0,
+    "encoder_raw": 0,
+    "calibrated": true,
+    "phase": "COMPLETE",
+    "result": "OK",
+    "commit_reply_recovered": false
+  },
+  "conclusions": [
+    "The reported CAN2 maintenance transaction reached COMPLETE and read back the captured center exactly.",
+    "The earlier before-START fault did not block this transaction.",
+    "Independent encoder zero was read back as 0 during this transaction."
+  ],
+  "pending_verification": [
+    "Complete vehicle power-off and restart with T12 A off, verify calibrated=true and saved_center=-83815.",
+    "With mechanical position unchanged, verify independent encoder near zero after full power cycle.",
+    "No actual driving, steering movement or physical power feedback acceptance is established by this screenshot."
+  ],
+  "no_target_actions_performed": true
+}

@@ -118,11 +118,13 @@ void RemoteService_Init(void)
     const PatrolRemoteConfigV5_t* cfg = PatrolConfig_Get();
     ChassisFeedback feedback = {0};
     uint8_t drive_brake = g_control.drive_brake;
+    uint8_t maintenance = g_control.feedback.motion_inhibited;
     ChassisControl_Init(&g_control);
     ChassisControl_SetFaultStopHandler(&g_control, PatrolRuntime_RequestFaultStop);
     /* Fault reset/reinitialization cannot release a physical brake switch. */
     ChassisControl_SetDriveBrake(&g_control, drive_brake);
     feedback.calibrated = cfg != 0 && cfg->calibrated && PatrolConfig_CalibrationCompatible();
+    feedback.motion_inhibited = maintenance;
     feedback.feedback_ms = HAL_GetTick();
     ChassisControl_SetFeedback(&g_control, &feedback);
     g_last_request_id[0] = '\0';
@@ -157,7 +159,23 @@ void RemoteService_SafetyTick(uint32_t now_ms)
 // 向已初始化的控制层发布最新反馈快照。空指针被忽略；上层须按运行层并发约定组织一致快照与访问保护。
 void RemoteService_UpdateFeedback(const ChassisFeedback* feedback)
 {
-    if (g_remote_initialized && feedback != 0) ChassisControl_SetFeedback(&g_control, feedback);
+    if (g_remote_initialized && feedback != 0) {
+        ChassisFeedback next = *feedback;
+        /* A snapshot taken before PREPARE must not release its atomic gate. */
+        next.motion_inhibited |= g_control.feedback.motion_inhibited;
+        ChassisControl_SetFeedback(&g_control, &next);
+    }
+}
+
+void RemoteService_SetMaintenance(uint8_t active)
+{
+    taskENTER_CRITICAL();
+    g_control.feedback.motion_inhibited = active ? 1U : 0U;
+    if (active) {
+        RemoteService_Revoke();
+        g_control.auto_center_inhibited = 1U;
+    }
+    taskEXIT_CRITICAL();
 }
 
 // 设置受临界区保护的内部行走禁用位。只限制行走并取消待换向目标，不撤销转向会话；当前 T12 B 键不调用此接口。
@@ -264,6 +282,9 @@ uint8_t RemoteService_HandleControl(const char* payload, uint16_t length, char* 
             command.type == CHASSIS_CLOUD_COMMAND_POWER_OFF)
         {
             uint8_t target_on = command.type == CHASSIS_CLOUD_COMMAND_POWER_ON ? 1U : 0U;
+            if (target_on && g_control.feedback.motion_inhibited) {
+                code = 4003U; message = "maintenance session busy"; goto format_response;
+            }
             if (command.has_expires_at && (code = ABoxMqttV4_CheckExpiry(&clock, command.expires_at)) != 200U) {
                 message = code == 4003U ? "trusted time unavailable" : "request expired";
                 goto format_response;

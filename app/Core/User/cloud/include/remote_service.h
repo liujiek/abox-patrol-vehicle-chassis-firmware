@@ -31,6 +31,8 @@ void RemoteService_Task(void);
 void RemoteService_SafetyTick(uint32_t now_ms);
 // 向已初始化的控制层发布最新反馈快照。空指针被忽略；上层须按运行层并发约定组织一致快照与访问保护。
 void RemoteService_UpdateFeedback(const ChassisFeedback* feedback);
+// 原子设置维护独占门禁。进入时撤销普通目标与会话，退出时不恢复旧授权。
+void RemoteService_SetMaintenance(uint8_t active);
 /* Internal traction inhibit; independent of handset buttons and steering. */
 // 设置受临界区保护的内部行走禁用位。只限制行走并取消待换向目标，不撤销转向会话；当前 T12 B 键不调用此接口。
 void RemoteService_SetDriveBrake(uint8_t active);

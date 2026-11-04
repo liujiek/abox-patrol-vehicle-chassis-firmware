@@ -1,0 +1,281 @@
+test_active_remote_session_blocks_before_commit_prompt (test_can2_center_calibration.Can2CenterCalibrationTests.test_active_remote_session_blocks_before_commit_prompt) ... ok
+test_commit_reply_loss_is_recovered_from_state (test_can2_center_calibration.Can2CenterCalibrationTests.test_commit_reply_loss_is_recovered_from_state) ... ok
+test_current_center_sequence_uses_same_state_machine (test_can2_center_calibration.Can2CenterCalibrationTests.test_current_center_sequence_uses_same_state_machine) ... ok
+test_default_channel_matches_current_can2_wiring (test_can2_center_calibration.Can2CenterCalibrationTests.test_default_channel_matches_current_can2_wiring) ... ok
+test_incomplete_reply_reports_missing_frame (test_can2_center_calibration.Can2CenterCalibrationTests.test_incomplete_reply_reports_missing_frame) ... ok
+test_interactive_prepares_and_keeps_lease_during_input (test_can2_center_calibration.Can2CenterCalibrationTests.test_interactive_prepares_and_keeps_lease_during_input) ... ok
+test_python_direct_options_use_documented_order (test_can2_center_calibration.Can2CenterCalibrationTests.test_python_direct_options_use_documented_order) ... ok
+test_query_retries_without_repeating_mutation (test_can2_center_calibration.Can2CenterCalibrationTests.test_query_retries_without_repeating_mutation) ... ok
+test_reset_fault_is_a_separate_non_calibration_command (test_can2_center_calibration.Can2CenterCalibrationTests.test_reset_fault_is_a_separate_non_calibration_command) ... ok
+test_saved_center_mismatch_is_rejected (test_can2_center_calibration.Can2CenterCalibrationTests.test_saved_center_mismatch_is_rejected) ... ok
+test_start_reply_loss_is_recovered_from_session_token (test_can2_center_calibration.Can2CenterCalibrationTests.test_start_reply_loss_is_recovered_from_session_token) ... ok
+test_status_only_does_not_start_session (test_can2_center_calibration.Can2CenterCalibrationTests.test_status_only_does_not_start_session) ... ok
+test_recovery_needs_new_stable_feedback (test_can_recovery.CanRecoveryTests.test_recovery_needs_new_stable_feedback) ... ok
+test_real_can2_and_control_service (test_can_remote.CanRemoteTests.test_real_can2_and_control_service) ... ok
+
+----------------------------------------------------------------------
+Ran 14 tests in 5.547s
+
+OK
+{
+  "initial": {
+    "result": 0,
+    "sequence": 1,
+    "phase": 0,
+    "reason": 0,
+    "token": 0,
+    "driver_raw": -1464,
+    "encoder_raw": 0,
+    "saved_center": -1464,
+    "active": false,
+    "calibrated": true,
+    "power_on": true,
+    "phase_name": "IDLE",
+    "reason_name": "NONE",
+    "result_name": "OK"
+  },
+  "motion": {
+    "result": 0,
+    "sequence": 1,
+    "flags": 39,
+    "stop_reason": 0,
+    "feedback_age_ms": 1,
+    "steering_online": true,
+    "drive_online": true,
+    "left_rpm": 0,
+    "right_rpm": 0
+  }
+}
+{
+  "initial": {
+    "result": 0,
+    "sequence": 1,
+    "phase": 0,
+    "reason": 0,
+    "token": 0,
+    "driver_raw": -1464,
+    "encoder_raw": 0,
+    "saved_center": -1464,
+    "active": false,
+    "calibrated": true,
+    "power_on": false,
+    "phase_name": "IDLE",
+    "reason_name": "NONE",
+    "result_name": "OK"
+  },
+  "motion": {
+    "result": 0,
+    "sequence": 1,
+    "flags": 6,
+    "stop_reason": 0,
+    "feedback_age_ms": 1,
+    "steering_online": true,
+    "drive_online": true,
+    "left_rpm": 0,
+    "right_rpm": 0
+  }
+}
+Session token: 77. Waiting for READY...
+READY: current 0x6064=-1464, encoder=0. Committing...
+WARNING: COMMIT reply incomplete (Incomplete reply for sequence 5: expected ['0x531', '0x532', '0x533'], received [0x531, 0x532], missing [0x533]); checking calibration state
+Recovered COMMIT from calibration phase COMPLETE
+{
+  "captured_driver_center": -1464,
+  "saved_driver_center": -1464,
+  "center_readback_delta": 0,
+  "encoder_raw": 0,
+  "calibrated": true,
+  "phase": "COMPLETE",
+  "result": "OK",
+  "commit_reply_recovered": true,
+  "script_version": "1.2.0"
+}
+{
+  "initial": {
+    "result": 0,
+    "sequence": 1,
+    "phase": 0,
+    "reason": 0,
+    "token": 0,
+    "driver_raw": -1464,
+    "encoder_raw": 0,
+    "saved_center": -1464,
+    "active": false,
+    "calibrated": true,
+    "power_on": false,
+    "phase_name": "IDLE",
+    "reason_name": "NONE",
+    "result_name": "OK"
+  },
+  "motion": {
+    "result": 0,
+    "sequence": 1,
+    "flags": 6,
+    "stop_reason": 0,
+    "feedback_age_ms": 1,
+    "steering_online": true,
+    "drive_online": true,
+    "left_rpm": 0,
+    "right_rpm": 0
+  }
+}
+Session token: 77. Waiting for READY...
+READY: current 0x6064=-1464, encoder=0. Committing...
+{
+  "captured_driver_center": -1464,
+  "saved_driver_center": -1464,
+  "center_readback_delta": 0,
+  "encoder_raw": 0,
+  "calibrated": true,
+  "phase": "COMPLETE",
+  "result": "OK",
+  "commit_reply_recovered": false,
+  "script_version": "1.2.0"
+}
+Commands: status, prepare, power-on, power-off, reset-fault, start, jog <mdeg>, commit, watch, cancel, quit
+The main loop keeps the maintenance lease alive while waiting for input. watch keeps displaying state; enter the next command without Ctrl+C.
+{
+  "result": 0,
+  "sequence": 1,
+  "flags": 7,
+  "stop_reason": 0,
+  "feedback_age_ms": 1,
+  "steering_online": true,
+  "drive_online": true,
+  "left_rpm": 0,
+  "right_rpm": 0
+}
+{
+  "result": 0,
+  "sequence": 4,
+  "phase": 1,
+  "reason": 0,
+  "token": 77,
+  "driver_raw": -1464,
+  "encoder_raw": 0,
+  "saved_center": -1464,
+  "active": true,
+  "calibrated": true,
+  "power_on": true,
+  "phase_name": "READY",
+  "reason_name": "NONE",
+  "result_name": "OK"
+}
+{
+  "result": 0,
+  "sequence": 8,
+  "phase": 1,
+  "reason": 0,
+  "token": 77,
+  "driver_raw": -1464,
+  "encoder_raw": 0,
+  "saved_center": -1464,
+  "active": true,
+  "calibrated": true,
+  "power_on": true,
+  "phase_name": "READY",
+  "reason_name": "NONE",
+  "result_name": "OK"
+}
+{
+  "result": 3,
+  "sequence": 10,
+  "phase": 7,
+  "reason": 0,
+  "token": 0,
+  "driver_raw": -1464,
+  "encoder_raw": 0,
+  "saved_center": -1464,
+  "active": false,
+  "calibrated": true,
+  "power_on": true,
+  "phase_name": "COMPLETE",
+  "reason_name": "NONE",
+  "result_name": "TOKEN"
+}
+{
+  "result": 0,
+  "sequence": 3,
+  "flags": 6,
+  "stop_reason": 0,
+  "feedback_age_ms": 1,
+  "steering_online": true,
+  "drive_online": true,
+  "left_rpm": 0,
+  "right_rpm": 0
+}
+{
+  "initial": {
+    "result": 0,
+    "sequence": 1,
+    "phase": 0,
+    "reason": 0,
+    "token": 0,
+    "driver_raw": -1464,
+    "encoder_raw": 0,
+    "saved_center": -1464,
+    "active": false,
+    "calibrated": true,
+    "power_on": true,
+    "phase_name": "IDLE",
+    "reason_name": "NONE",
+    "result_name": "OK"
+  },
+  "motion": {
+    "result": 0,
+    "sequence": 1,
+    "flags": 7,
+    "stop_reason": 0,
+    "feedback_age_ms": 1,
+    "steering_online": true,
+    "drive_online": true,
+    "left_rpm": 0,
+    "right_rpm": 0
+  }
+}
+Session token: 77. Waiting for READY...
+READY: current 0x6064=-1464, encoder=0. Committing...
+{
+  "initial": {
+    "result": 0,
+    "sequence": 1,
+    "phase": 0,
+    "reason": 0,
+    "token": 0,
+    "driver_raw": -1464,
+    "encoder_raw": 0,
+    "saved_center": -1464,
+    "active": false,
+    "calibrated": true,
+    "power_on": false,
+    "phase_name": "IDLE",
+    "reason_name": "NONE",
+    "result_name": "OK"
+  },
+  "motion": {
+    "result": 0,
+    "sequence": 1,
+    "flags": 6,
+    "stop_reason": 0,
+    "feedback_age_ms": 1,
+    "steering_online": true,
+    "drive_online": true,
+    "left_rpm": 0,
+    "right_rpm": 0
+  }
+}
+WARNING: START reply incomplete (Incomplete reply for sequence 3: expected ['0x531', '0x532', '0x533'], received [0x531, 0x532], missing [0x533]); checking session state
+Recovered START session token: 77
+Session token: 77. Waiting for READY...
+READY: current 0x6064=-1464, encoder=0. Committing...
+{
+  "captured_driver_center": -1464,
+  "saved_driver_center": -1464,
+  "center_readback_delta": 0,
+  "encoder_raw": 0,
+  "calibrated": true,
+  "phase": "COMPLETE",
+  "result": "OK",
+  "commit_reply_recovered": false,
+  "script_version": "1.2.0"
+}

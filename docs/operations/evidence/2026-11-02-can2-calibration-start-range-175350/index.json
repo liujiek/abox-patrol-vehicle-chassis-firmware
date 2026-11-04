@@ -1,0 +1,63 @@
+{
+  "product": "patrol_vehicle_chassis",
+  "created_at": "2026-11-02T17:55:31.977572+08:00",
+  "type": "Operator calibration failure and read-only SWD follow-up",
+  "analysis": "analysis.json",
+  "artifacts": [
+    {
+      "path": "analysis.json",
+      "original_path": null,
+      "bytes": 3876,
+      "sha256": "a686e0537c3e987e2589f7ea5cb884f40dbaf337c01a8b27adcfef6aa16d9c71"
+    },
+    {
+      "path": "can2-passive-schema-20261102.json",
+      "original_path": "E:\\1_work\\ChassisCar\\abox-patrol-vehicle-chassis-firmware\\out\\logs\\can2-passive-schema-20261102.json",
+      "bytes": 12493,
+      "sha256": "adac78424e2611bffed1aee412fd31fbde26356d8142c82215c55f70af5f7170"
+    },
+    {
+      "path": "can2_center_calibration.py",
+      "original_path": "E:\\1_work\\ChassisCar\\abox-patrol-vehicle-chassis-firmware\\can2_center_calibration\\can2_center_calibration.py",
+      "bytes": 28842,
+      "sha256": "a691744edb6191286b61f5484a369a701449e9405b70bb5141aab47c55575834"
+    },
+    {
+      "path": "chassis_control.c",
+      "original_path": "E:\\1_work\\ChassisCar\\abox-patrol-vehicle-chassis-firmware\\app\\Core\\User\\motion\\src\\chassis_control.c",
+      "bytes": 12702,
+      "sha256": "ed34500a2da457170130d1c9efe2f22df0635d2be777b7051d8fc973756fde29"
+    },
+    {
+      "path": "decoded-state.json",
+      "original_path": "E:\\1_work\\ChassisCar\\abox-patrol-vehicle-chassis-firmware\\out\\flash\\2026-11-02-can2-passive-175350-626554\\decoded-state.json",
+      "bytes": 2036,
+      "sha256": "0e582fcac731fcd67c0ceb48ea9f368fb72b07bb112222edb3b9ea389d60f198"
+    },
+    {
+      "path": "fault-snapshot-decoded.json",
+      "original_path": "E:\\1_work\\ChassisCar\\abox-patrol-vehicle-chassis-firmware\\out\\flash\\2026-11-02-can2-passive-175350-626554\\fault-snapshot-decoded.json",
+      "bytes": 730,
+      "sha256": "b0fd99da36fb25a6785eeefb1ae8ed67cb743aed46f62868e88149e20028ccba"
+    },
+    {
+      "path": "operator-calibration-error.png",
+      "original_path": "C:\\Users\\ijk\\AppData\\Local\\Temp\\codex-clipboard-1f134ed5-7959-4ea8-be4c-822881c1daa1.png",
+      "bytes": 82033,
+      "sha256": "5c33ab66411055a53988b8aa8361837e206cf00bf19bd8a1714204db77959e0c"
+    },
+    {
+      "path": "patrol_runtime.c",
+      "original_path": "E:\\1_work\\ChassisCar\\abox-patrol-vehicle-chassis-firmware\\app\\Core\\User\\motion\\src\\patrol_runtime.c",
+      "bytes": 47618,
+      "sha256": "526f8d756fe9112b57a9bd8eb7943f6fe0c72f392c4e98f1c950b06dbd24a35c"
+    },
+    {
+      "path": "preflight.json",
+      "original_path": "E:\\1_work\\ChassisCar\\abox-patrol-vehicle-chassis-firmware\\out\\flash\\2026-11-02-can2-passive-175350-626554\\preflight.json",
+      "bytes": 946,
+      "sha256": "0128878be2f2e52ea9038e827c63bf8c23a402a344e9bca5e26a89ec15259549"
+    }
+  ],
+  "deletions_performed": false
+}

@@ -90,13 +90,15 @@ void ChassisControl_SetFeedback(ChassisControl* control, const ChassisFeedback* 
 // 检查驱动器与绝对编码器角度是否均处于硬保护范围。采用 64 位绝对值运算处理符号边界；硬范围由转向配置常量决定，不等同于普通目标软限位。
 static uint8_t steering_hard_range(const ChassisFeedback* f)
 {
-    return llabs((int64_t)f->steering_actual_mdeg)<=VEHICLE_STEERING_TRIP_MDEG &&
+    return (f->steering_angle_unavailable ||
+            llabs((int64_t)f->steering_actual_mdeg)<=VEHICLE_STEERING_TRIP_MDEG) &&
            llabs((int64_t)f->encoder_actual_mdeg)<=VEHICLE_STEERING_TRIP_MDEG;
 }
 // 更新转向边界保持状态并限制越界方向目标。触边时禁止行走、取消换向并将转向目标限制到恢复角度；仅在允许清除且请求与双反馈均回到恢复范围时解除。
 static void steering_boundary(ChassisControl* c, int32_t requested, uint8_t allow_clear)
 {
     const ChassisFeedback* f=&c->feedback;
+    if (f->steering_angle_unavailable || f->motion_inhibited) return;
     if (f->steering_actual_mdeg>CHASSIS_MAX_STEERING_MDEG || f->encoder_actual_mdeg>CHASSIS_MAX_STEERING_MDEG)
         c->steering_boundary=1;
     else if (f->steering_actual_mdeg<-CHASSIS_MAX_STEERING_MDEG || f->encoder_actual_mdeg<-CHASSIS_MAX_STEERING_MDEG)
@@ -141,6 +143,7 @@ ChassisStopReason ChassisControl_SafetyReason(const ChassisControl* control, uin
     if (!f->calibrated) return CHASSIS_STOP_UNCALIBRATED;
     if (!f->encoder_profile_ready) return CHASSIS_STOP_ENCODER_PROFILE;
     if (!f->encoder_range_valid || !steering_hard_range(f)) return CHASSIS_STOP_ENCODER_RANGE;
+    if (f->steering_angle_unavailable || f->motion_inhibited) return CHASSIS_STOP_POWER_NOT_READY;
     if (!f->power_ready) return CHASSIS_STOP_POWER_NOT_READY;
     return CHASSIS_STOP_NONE;
 }
@@ -163,6 +166,12 @@ uint8_t ChassisControl_Apply(ChassisControl* control, const char* action, const 
     if (control->fault_latched || control->fault_pending) return 0U;
     if (lease_ms == 0U || lease_ms > CHASSIS_MAX_LEASE_MS || abs(drive_rpm) > CHASSIS_MAX_RPM ||
         labs(steering_mdeg) > CHASSIS_MAX_STEERING_MDEG) return 0U;
+    /* Rejected startup/maintenance requests must not create a session owner. */
+    ChassisStopReason safety = ChassisControl_SafetyReason(control, now_ms);
+    if (safety != CHASSIS_STOP_NONE) {
+        force_stop(control, safety, 0U);
+        return 0U;
+    }
     if (strcmp(action, "acquire") == 0) {
         if (control->session_active && strcmp(control->session_id, session_id) != 0) return 0U;
         strncpy(control->session_id, session_id, sizeof(control->session_id) - 1U);

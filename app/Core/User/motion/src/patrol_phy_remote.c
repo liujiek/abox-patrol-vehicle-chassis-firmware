@@ -83,8 +83,24 @@ uint8_t PatrolPhyRemote_OnFrame(const PatrolCanFrame* frame, uint32_t received_m
     if (frame->dlc != 8U || (uint32_t)(now_ms - received_ms) > 100U)
         return 1U;
 
+    if (RemoteService_State()->feedback.motion_inhibited) {
+        /* Maintenance owns power. Require a new OFF/ON edge after it exits. */
+        armed = powered_by_remote = 0U;
+        power_off_deadline_ms = 0U;
+        switch_seen |= 2U; /* bit 1: require a new release after maintenance */
+        if (frame->id == PATROL_PHY_REMOTE_SWITCH_ID) {
+            switch_seen = 3U; last_switch_ms = received_ms; last_enable = frame->data[2];
+        }
+        return 1U;
+    }
+    if ((switch_seen & 2U) != 0U) {
+        if (frame->id != PATROL_PHY_REMOTE_SWITCH_ID || frame->data[2] != 0U) return 1U;
+        switch_seen = 1U;
+        last_enable = 0U;
+    }
+
     if (frame->id == PATROL_PHY_REMOTE_SWITCH_ID) {
-        if (frame->dlc == 8U) {
+        if (frame->dlc == 8U) {6
             if (switch_seen && (int32_t)(received_ms - last_switch_ms) < 0) return 1U;
             switch_seen = 1U;
             last_switch_ms = received_ms;
@@ -150,6 +166,12 @@ uint8_t PatrolPhyRemote_OnFrame(const PatrolCanFrame* frame, uint32_t received_m
 void PatrolPhyRemote_Tick(uint32_t now_ms, uint8_t transport_healthy)
 {
     const ChassisControl* c;
+    if (RemoteService_State()->feedback.motion_inhibited) {
+        armed = powered_by_remote = 0U;
+        power_off_deadline_ms = 0U;
+        switch_seen |= 2U;
+        return;
+    }
     if (power_off_deadline_ms != 0U &&
         (int32_t)(now_ms - power_off_deadline_ms) >= 0) {
         (void)VehiclePowerOutput_Set(0U);

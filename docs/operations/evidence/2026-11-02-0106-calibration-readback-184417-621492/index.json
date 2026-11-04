@@ -1,0 +1,20 @@
+{
+  "product": "patrol_vehicle_chassis",
+  "created_at": "2026-11-02T18:44:17.621492+08:00",
+  "analysis": "analysis.json",
+  "artifacts": [
+    {
+      "path": "operator-status-readback.png",
+      "original_path": "C:\\Users\\ijk\\AppData\\Local\\Temp\\codex-clipboard-f6c2b255-7411-422b-aa9b-fe7856175db7.png",
+      "archived_path": "E:\\1_work\\ChassisCar\\abox-patrol-vehicle-chassis-firmware\\docs\\operations\\evidence\\2026-11-02-0106-calibration-readback-184417-621492\\operator-status-readback.png",
+      "bytes": 75999,
+      "sha256": "a2db1b8319c9986da7e6ec8732a6fa66506e76e023e5975c991154a67af764a2"
+    },
+    {
+      "path": "analysis.json",
+      "bytes": 1565,
+      "sha256": "22b12a345dc227a3be9eed600a324be926559a8c862ad4b2675f1f4ff34d5820"
+    }
+  ],
+  "original_deleted": false
+}

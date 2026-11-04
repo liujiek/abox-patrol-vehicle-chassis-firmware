@@ -27,6 +27,7 @@ uint32_t PatrolRuntimePort_Now(void) { return mock_now; }
 #ifndef FAULT_STOP_REAL_REMOTE
 const ChassisControl* RemoteService_State(void) { return &mock_control; }
 void RemoteService_Revoke(void) { mock_control.session_active = 0; mock_control.enable_request = 0; }
+void RemoteService_SetMaintenance(uint8_t active) { mock_control.feedback.motion_inhibited = active; }
 void RemoteService_ExecutionFault(void) { mock_control.fault_latched = 1; }
 void RemoteService_SafetyFault(ChassisStopReason reason)
 {

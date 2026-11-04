@@ -1,0 +1,30 @@
+{
+  "samples": 328,
+  "first_at": "2026-11-02T17:38:57.003054+08:00",
+  "last_at": "2026-11-02T17:39:34.564810+08:00",
+  "seconds": 37.562,
+  "can2_first": 20039,
+  "can2_last": 21917,
+  "received_delta": 1878,
+  "processing_delta": 939,
+  "switch_timestamp_updates": 327,
+  "switch_age_min": 11,
+  "switch_age_max": 51,
+  "can2_esr_values": [
+    0
+  ],
+  "overflow_delta": 0,
+  "stop_reasons": [
+    14
+  ],
+  "fault_latched_all": true,
+  "enable_any": false,
+  "power_values": [
+    1
+  ],
+  "range_valid_all": true,
+  "encoder_mdeg_min": 54,
+  "encoder_mdeg_max": 54,
+  "steer_mdeg_min": 54,
+  "steer_mdeg_max": 54
+}

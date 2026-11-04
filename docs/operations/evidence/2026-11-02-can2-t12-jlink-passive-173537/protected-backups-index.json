@@ -1,0 +1,30 @@
+[
+  {
+    "original_path": "E:\\1_work\\ChassisCar\\abox-patrol-vehicle-chassis-firmware\\out\\flash\\2026-11-02-can2-passive-173537-923675\\flash.bin",
+    "retained_path": "E:\\1_work\\ChassisCar\\abox-patrol-vehicle-chassis-firmware\\out\\flash\\2026-11-02-can2-passive-173537-923675\\flash.bin",
+    "bytes": 262144,
+    "sha256": "4a78fc1fc88d8030592fa0ed2e45e91b543c3fbbbab77540a7db04cab56c23c1",
+    "visibility": "protected local backup; no relocation or deletion"
+  },
+  {
+    "original_path": "E:\\1_work\\ChassisCar\\abox-patrol-vehicle-chassis-firmware\\out\\flash\\2026-11-02-can2-passive-173537-923675\\ram.bin",
+    "retained_path": "E:\\1_work\\ChassisCar\\abox-patrol-vehicle-chassis-firmware\\out\\flash\\2026-11-02-can2-passive-173537-923675\\ram.bin",
+    "bytes": 65536,
+    "sha256": "93b949125a306029a941a8a43f1a90bca7a10c85fc39041a81bfdf10a12c7e95",
+    "visibility": "protected local backup; no relocation or deletion"
+  },
+  {
+    "original_path": "E:\\1_work\\ChassisCar\\abox-patrol-vehicle-chassis-firmware\\out\\flash\\2026-11-02-can2-passive-174015-878751\\flash.bin",
+    "retained_path": "E:\\1_work\\ChassisCar\\abox-patrol-vehicle-chassis-firmware\\out\\flash\\2026-11-02-can2-passive-174015-878751\\flash.bin",
+    "bytes": 262144,
+    "sha256": "4a78fc1fc88d8030592fa0ed2e45e91b543c3fbbbab77540a7db04cab56c23c1",
+    "visibility": "protected local backup; no relocation or deletion"
+  },
+  {
+    "original_path": "E:\\1_work\\ChassisCar\\abox-patrol-vehicle-chassis-firmware\\out\\flash\\2026-11-02-can2-passive-174015-878751\\ram.bin",
+    "retained_path": "E:\\1_work\\ChassisCar\\abox-patrol-vehicle-chassis-firmware\\out\\flash\\2026-11-02-can2-passive-174015-878751\\ram.bin",
+    "bytes": 65536,
+    "sha256": "55a7aeb401f38a5334f9ede8899608b0f7ce8874520520adc278842065beba4e",
+    "visibility": "protected local backup; no relocation or deletion"
+  }
+]

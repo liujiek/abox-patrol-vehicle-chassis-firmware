@@ -33,6 +33,8 @@ uint64_t ABoxMqttV4_IdempotencyProtectUntil(uint64_t e UNUSED)
 
 static uint32_t now;
 static uint8_t center_active, ota, reset_allowed;
+static uint8_t maintenance_busy;
+uint8_t PatrolRuntime_MaintenanceReady(void) { return !maintenance_busy; }
 static uint8_t cal_phase, cal_reason;
 static int32_t cal_driver_raw=-1464, cal_saved_center=-1464, cal_jog_offset;
 static char cal_session[40];
@@ -283,6 +285,42 @@ static void calibration_cases(void)
     PatrolCanRemote_Tick(now,0U);
     assert(!center_active);
 }
+
+static void maintenance_exclusion_cases(void)
+{
+    init();
+    maintenance_busy=1U;
+    assert(calibration_command(PATROL_CAN_CAL_PREPARE,1,0,0,now).result==PATROL_CAN_CAL_SAFETY);
+    assert(!state()->feedback.motion_inhibited);
+    maintenance_busy=0U;
+    assert(calibration_command(PATROL_CAN_CAL_PREPARE,1,0,0,now).result==PATROL_CAN_CAL_OK);
+    assert(state()->feedback.motion_inhibited && !state()->session_active);
+    ChassisFeedback stale=state()->feedback; stale.motion_inhibited=0U;
+    RemoteService_UpdateFeedback(&stale);
+    assert(state()->feedback.motion_inhibited); /* pre-PREPARE snapshot cannot release ownership */
+    RemoteService_Init();
+    assert(state()->feedback.motion_inhibited); /* ordinary service reinit cannot steal maintenance */
+    RemoteService_UpdateFeedback(&stale);
+    assert(send(PATROL_CAN_ARM,2,0,0)==PATROL_CAN_SAFETY);
+    assert(!RemoteService_ApplyLocal("acquire","web",1,300,0,0,now));
+    switches(1,0); joystick(200,200);
+    assert(!state()->session_active && !state()->enable_request);
+    PatrolPhyRemote_Tick(now,1U);
+    assert(send(PATROL_CAN_STOP,3,0,0)==PATROL_CAN_OK);
+    assert(!state()->feedback.motion_inhibited);
+    switches(1,0); joystick(200,200);
+    assert(!state()->session_active); /* a held A cannot resume after maintenance */
+    switches(0,0); switches(1,0);
+    assert(state()->session_active);
+
+    init();
+    assert(calibration_command(PATROL_CAN_CAL_PREPARE,1,0,0,now).result==PATROL_CAN_CAL_OK);
+    now+=PATROL_CAN_CAL_LEASE_MS;
+    PatrolCanRemote_Tick(now,1U);
+    assert(!PatrolCanRemote_CalibrationPrepareActive() && !state()->feedback.motion_inhibited);
+    assert(!VehiclePowerOutput_IsOn() && !state()->enable_request);
+    puts("PASS maintenance excludes all ordinary owners, keeps STOP, requires handset release and expires safely");
+}
 int main(void)
 {
     init(); assert(send(PATROL_CAN_QUERY,1,0,0)==PATROL_CAN_OK); assert(!state()->enable_request);
@@ -383,6 +421,7 @@ int main(void)
     drive_speed_cases();
     physical_b_ignored_cases();
     calibration_cases();
+    maintenance_exclusion_cases();
     puts("CAN2 motion and native center-calibration bridge: PASS");
     return 0;
 }

@@ -15,6 +15,11 @@
 
 ## Steering / Calibration / CANopen
 
+- 2026-11-02：标定后追加 status 截图保存中位 `-83815`、编码器 `0`、标定有效、无故障锁存；物理完整断电过程未在截图中独立确认，见 [index](2026-11-02-0106-calibration-readback-184417-621492/index.json) / [analysis](2026-11-02-0106-calibration-readback-184417-621492/analysis.json)。
+- 2026-11-02：操作者报告已安装数字包 `0106`，CAN2 中位标定输出 `COMPLETE / calibrated=true`，保存中位 `-83815`、读回差值 `0`、编码器 `0`。原始截图见 [index](2026-11-02-0106-calibration-complete-184220-770994/index.json) / [analysis](2026-11-02-0106-calibration-complete-184220-770994/analysis.json)；完整断电保持待验收，本次未独立复读固件哈希。
+- 2026-11-02：数字编号 [0106](0106/README.md) 为 `0.2.106` 上电坐标与离线中位标定修复候选。相关主机回归、ARM 构建、栈、镜像布局及真实 Boot State V3 校验通过；全量仍有 9 条与基线一致的既有失败，未更新正式 dist，未烧录或现场验收。文件地址及哈希见 [manifest](0106/flash.manifest.json)，验证与源码快照见 [index](0106/index.json)。
+- 2026-11-02：操作者执行离线 `current` 后在 `START` 前再次锁存 `ENCODER_RANGE`；只读 SWD 确认运行坐标未就绪时的保存中位换算路径、T12 A 已关闭且标定尚未开始，见 [index](2026-11-02-can2-calibration-start-range-175350/index.json) / [analysis](2026-11-02-can2-calibration-start-range-175350/analysis.json)。
+- 2026-11-02：当前 A-BOX 运行镜像与 `0.2.105` 候选及 ELF 一致；只读 SWD 两段观察确认 CAN2/T12 持续收帧并执行接管处理，但 `ENCODER_RANGE` 故障锁存阻断使能。首故障指向上电运行坐标尚未建立时的范围判断；未复位或运动重现，见 [index](2026-11-02-can2-t12-jlink-passive-173537/index.json) / [analysis](2026-11-02-can2-t12-jlink-passive-173537/analysis.json)。
 - 2026-10-27：`0.2.102` 将转向目标改为单槽最新目标提交：`0x607A`后完成本轮`0x3F/0x2F`再处理新目标，删除触发前回退覆盖，并限制两次触发起始间隔至少`100 ms`。候选与 Full/App/State A/B 烧录包见 [index](2026-10-27-target-commit-flash-20261027-112403-819758/index.json)；尚未烧录和实车验证。
 - 2026-09-02：CAN 与控制器标定起点，见本目录对应 JSON。
 - 2026-09-08：0.2.5 发布、行走与转向台架材料，见 `2026-09-08-*`。

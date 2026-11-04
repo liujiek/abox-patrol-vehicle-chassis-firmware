@@ -1,0 +1,108 @@
+{
+  "product": "patrol_vehicle_chassis",
+  "version": "patrol-chassis-0.2.106",
+  "package_number": "0106",
+  "candidate": true,
+  "generated_at": "2026-11-02T18:25:16.167090+08:00",
+  "flashed": false,
+  "field_verified": false,
+  "artifacts": [
+    {
+      "name": "Patrol_Vehicle_Chassis_Full.bin",
+      "load_address": "0x08000000",
+      "bytes": 190980,
+      "crc32": "2C80B480",
+      "sha256": "38a5fb31c98df79a2b6f61136da79250e921074e96004bcc7e63f6754457d3b0"
+    },
+    {
+      "name": "BootState_A.bin",
+      "load_address": "0x0803E800",
+      "bytes": 2048,
+      "crc32": "EF0D8647",
+      "sha256": "1c61581c42b5c64428795cf670b7be7f17a9f6a549d400419a8cb39748727a89"
+    },
+    {
+      "name": "BootState_B.bin",
+      "load_address": "0x0803F000",
+      "bytes": 2048,
+      "crc32": "3F55D17F",
+      "sha256": "d0ff1b294b5288d1ae1421eadf5b2d38a8752b76d472ff30bed9028e25b1c5b8"
+    }
+  ],
+  "app": {
+    "name": "artifacts/Patrol_Vehicle_Chassis_App.bin",
+    "load_address": "0x08008000",
+    "bytes": 158212,
+    "crc32": "D7B25588",
+    "sha256": "7de562fdca85ad54ea543eedc5d9e2c936b83a99d583954327108cd15fe131c3"
+  },
+  "configuration": "Release",
+  "active_car": 0,
+  "steering_executor_compiled": true,
+  "drive_executor_compiled": true,
+  "actuation_enabled": true,
+  "startup_motion_permit": false,
+  "can2_gateway_enabled": false,
+  "boot_state_format": 3,
+  "frozen_boot_sha256": "981409ef107d5f5c56a1a80fce107c0292e2c1165668c0279ba6158f24a61c63",
+  "preserve_ranges": [
+    "0x0803E000..0x0803E7FF",
+    "0x0803F800..0x0803FFFF"
+  ],
+  "validation": {
+    "arm_build": true,
+    "bench_stack": true,
+    "can2_stack": true,
+    "boot_state_real_parser": true,
+    "fixed_flash_layout": true,
+    "arm_structure_sizes": [
+      28,
+      108,
+      24,
+      616
+    ],
+    "bss_end": "0x2000bc40",
+    "product_test_methods": 58,
+    "baseline_test_methods": 56,
+    "unchanged_failure_records": [
+      "test_identity_and_safe_defaults (test_patrol_scaffold.PatrolScaffoldTests.test_identity_and_safe_defaults)",
+      "test_document_links_and_archived_evidence_references (test_workspace_maintenance.WorkspaceMaintenanceTests.test_document_links_and_archived_evidence_references) (document='E:\\\\1_work\\\\ChassisCar\\\\abox-patrol-vehicle-chassis-firmware\\\\docs\\\\CURRENT.md', target='operations/evidence/2026-10-27-drive-differential-flash-20261027-145020-117458/README.md')",
+      "test_document_links_and_archived_evidence_references (test_workspace_maintenance.WorkspaceMaintenanceTests.test_document_links_and_archived_evidence_references) (document='E:\\\\1_work\\\\ChassisCar\\\\abox-patrol-vehicle-chassis-firmware\\\\docs\\\\CURRENT.md', target='operations/evidence/2026-10-25-feedback-priority-flash-2026-10-25-172803-318591/index.json')",
+      "test_document_links_and_archived_evidence_references (test_workspace_maintenance.WorkspaceMaintenanceTests.test_document_links_and_archived_evidence_references) (document='E:\\\\1_work\\\\ChassisCar\\\\abox-patrol-vehicle-chassis-firmware\\\\docs\\\\CURRENT.md', target='operations/evidence/2026-10-25-encoder-chunk-reassembly-flash-2026-10-25-151438-155107/index.json')",
+      "test_document_links_and_archived_evidence_references (test_workspace_maintenance.WorkspaceMaintenanceTests.test_document_links_and_archived_evidence_references) (document='E:\\\\1_work\\\\ChassisCar\\\\abox-patrol-vehicle-chassis-firmware\\\\docs\\\\CURRENT.md', target='operations/evidence/2026-10-24-write-verify-60-80-200-flash-110236-693047/README.md')",
+      "test_document_links_and_archived_evidence_references (test_workspace_maintenance.WorkspaceMaintenanceTests.test_document_links_and_archived_evidence_references) (document='E:\\\\1_work\\\\ChassisCar\\\\abox-patrol-vehicle-chassis-firmware\\\\docs\\\\CURRENT.md', target='../WriteAckVerify_0_2_77_Flash/README.md')",
+      "test_document_links_and_archived_evidence_references (test_workspace_maintenance.WorkspaceMaintenanceTests.test_document_links_and_archived_evidence_references) (document='E:\\\\1_work\\\\ChassisCar\\\\abox-patrol-vehicle-chassis-firmware\\\\docs\\\\CURRENT.md', target='../WriteAckVerify_0_2_77_Flash/README.md')",
+      "test_document_links_and_archived_evidence_references (test_workspace_maintenance.WorkspaceMaintenanceTests.test_document_links_and_archived_evidence_references) (document='E:\\\\1_work\\\\ChassisCar\\\\abox-patrol-vehicle-chassis-firmware\\\\docs\\\\operations\\\\evidence\\\\README.md', target='2026-10-25-feedback-priority-flash-2026-10-25-172803-318591/index.json')",
+      "test_document_links_and_archived_evidence_references (test_workspace_maintenance.WorkspaceMaintenanceTests.test_document_links_and_archived_evidence_references) (document='E:\\\\1_work\\\\ChassisCar\\\\abox-patrol-vehicle-chassis-firmware\\\\docs\\\\operations\\\\evidence\\\\README.md', target='2026-10-25-encoder-chunk-reassembly-flash-2026-10-25-151438-155107/index.json')"
+    ],
+    "new_failures": [],
+    "formal_dist_updated": false,
+    "formal_dist_reason": "Nine pre-existing regression failure records remain; repository validation-failure exception applies."
+  },
+  "source_sha256": {
+    "VERSION": "2eb7d2c68705234414716a73bb4e3f366dffa5bd26c76e686c34f3ead52148c7",
+    "app/Core/User/motion/private/motion_internal.h": "9c10c7296836da7a77ac5844fde84181befe15b334e42ef7f732f97bea636d43",
+    "app/Core/User/motion/include/chassis_control.h": "46338baecbea72b6ab3f46f55e8c49e16ff324d92a152e9c152a00f987ac297a",
+    "app/Core/User/motion/include/steering_angle.h": "f7737ad88418371a289c8456a20822f3300f5284746c6e4aa63f7d0f2a46a75b",
+    "app/Core/User/motion/include/patrol_runtime.h": "d4ae026d032565a31f196641f81eceb1df187d8f8a7eeef43cdd54675bed5d8c",
+    "app/Core/User/motion/src/chassis_control.c": "f8e01a18d9e130bd955db70b56001b82bb1dd43700281e27fc28cc646ffdec5c",
+    "app/Core/User/motion/src/steering_angle.c": "463c186c9958d4a772d6ec04662ee1306a3c77bc4a00d7607d5805eaf9facd13",
+    "app/Core/User/motion/src/patrol_runtime.c": "62702707114c0b41ceb77ebf2bf7edee4c3bf59d587b128bf45028cf86adea03",
+    "app/Core/User/motion/src/patrol_can_remote.c": "1eac0d427cf6805dc4521fb68ff4c5ea91c703263ae01da1d60453223b46402a",
+    "app/Core/User/motion/src/patrol_phy_remote.c": "12da3356d5cf420252a67335030dfd818b0dd3974b7eff2d5f9793bfaeca0395",
+    "app/Core/User/motion/src/center_calibration.c": "86da0b116511fed7c8b1c7d27b18489031aca0046668507d7c99034480efe2a7",
+    "app/Core/User/cloud/include/remote_service.h": "0c472ea62c1ebcd753fb5b269f3d0e0833077b628d751029c16bb0aedf2dda06",
+    "app/Core/User/cloud/src/remote_service.c": "f49a2c51a243983b000c2908e1231e1f3de030a0bd5b6755bc0759abc5003d19",
+    "can2_center_calibration/can2_center_calibration.py": "83e7364c3cae61df5ced9a4d8a0a66a837035fbb5d3bb85f100a9c70cb863272",
+    "can2_center_calibration/run_center_calibration.ps1": "d0acf3d2138cc66aa9138672e5ccba1baad3ee6155d5f6f3af9127c1644e1688",
+    "can2_center_calibration/README.md": "b6d5fabd54b367a2b85c3221635d1c886587498a053135d79d48fdee08c74a19",
+    "tests/startup_calibration_runtime_cases.c": "d0a8b39f8381270dbf08f60be78fa6bc265c661d95b19a402007016392c8833f",
+    "tests/test_startup_calibration_runtime.py": "93ef8729cd3dfd60ae1a40612dcddd39dfda46dc9ec2707d992913fbf58618d5",
+    "tests/can_remote_test.c": "fe7a078d6fb5a6ee9f59fadb2b60a3c25a47a1e4ded1f58e4af8acc9947a669e",
+    "tests/test_can2_center_calibration.py": "5ba20cb5dd9de0917c8fcd081a0b3b82e741ac35f6f916056f50e78313e2bbb2",
+    "tests/center_runtime_stubs.h": "9c67325c7be3498430c8e8f44afc091dc0d23c67410c4fc0619a4507f243bf7b",
+    "tools/verify_can2_stack.py": "7cd22ff0f5f30a14232af0eaa01259b1b094d468934721902b142681d3381c26"
+  },
+  "git_commit": "192fe580c0b028c4def53704365106e4a9545c51",
+  "git_dirty": true
+}

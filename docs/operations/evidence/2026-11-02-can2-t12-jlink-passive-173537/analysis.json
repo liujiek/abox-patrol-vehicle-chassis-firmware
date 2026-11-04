@@ -1,0 +1,150 @@
+{
+  "product": "patrol_vehicle_chassis",
+  "captured_date": "2026-11-02",
+  "timezone": "Asia/Shanghai",
+  "mode": "J-Link 69730334, Cortex-M3 SWD ForceAttachTarget, retry reset inhibited, background read only",
+  "firmware_version": "patrol-chassis-0.2.105",
+  "app_bytes": 157260,
+  "app_sha256": "beebf1bb839ba5ddaa79a93b51da44e51eaba23b26fce8bbacb2ab32d4962cbd",
+  "exact_elf_image_match": true,
+  "conclusions": {
+    "can2_receiving": true,
+    "t12_switch_frames_processed": true,
+    "t12_joystick_frames_received": true,
+    "motion_enabled": false,
+    "blocker": "Latched CHASSIS_STOP_ENCODER_RANGE (14)",
+    "can2_errors_observed": false,
+    "rx_overflow_delta": 0
+  },
+  "window1": {
+    "samples": 328,
+    "first_at": "2026-11-02T17:38:57.003054+08:00",
+    "last_at": "2026-11-02T17:39:34.564810+08:00",
+    "seconds": 37.562,
+    "can2_first": 20039,
+    "can2_last": 21917,
+    "received_delta": 1878,
+    "processing_delta": 939,
+    "switch_timestamp_updates": 327,
+    "switch_age_min": 11,
+    "switch_age_max": 51,
+    "can2_esr_values": [
+      0
+    ],
+    "overflow_delta": 0,
+    "stop_reasons": [
+      14
+    ],
+    "fault_latched_all": true,
+    "enable_any": false,
+    "power_values": [
+      1
+    ],
+    "range_valid_all": true,
+    "encoder_mdeg_min": 54,
+    "encoder_mdeg_max": 54,
+    "steer_mdeg_min": 54,
+    "steer_mdeg_max": 54
+  },
+  "window1_interruption": "Background SWD read failed after 328 valid samples. No automatic reset or resume. Safe reattach succeeded with identical full Flash hash and running CPU.",
+  "window2": {
+    "mode": "ForceAttachTarget; inhibit retries; background reads only; no halt/reset/go/write",
+    "version": "patrol-chassis-0.2.105",
+    "app_sha256": "beebf1bb839ba5ddaa79a93b51da44e51eaba23b26fce8bbacb2ab32d4962cbd",
+    "started_at": "2026-11-02T17:40:36.793274+08:00",
+    "requested_seconds": 20.0,
+    "samples": 175,
+    "observed_seconds": 19.953,
+    "can2_received_delta": 997,
+    "can1_received_delta": 1865,
+    "t12_processing_delta": 499,
+    "t12_switch_timestamp_updates": 174,
+    "max_switch_age_ms": 58,
+    "max_scan_ms": 23,
+    "can2_esr_values": [
+      0
+    ],
+    "can2_hal_error_values": [
+      0
+    ],
+    "overflow_delta": 0,
+    "stop_reasons": [
+      14
+    ],
+    "fault_latched_all": true,
+    "session_active_any": false,
+    "enable_request_any": false,
+    "finished_at": "2026-11-02T17:40:59.107866+08:00"
+  },
+  "window2_signal": {
+    "switch_can_id": "0x10A",
+    "joystick_can_id": "0x10B",
+    "switch_byte2_enable": 2,
+    "switch_period_ms_approx": 40,
+    "joystick_observed_payload": "0000000000000000"
+  },
+  "fault_snapshot": {
+    "magic": 1296445489,
+    "sequence": 23,
+    "at_ms": 8222,
+    "source": 1,
+    "reason": 14,
+    "gates": 512,
+    "target_rpm": 0,
+    "target_mdeg": 0,
+    "left_rpm": 0,
+    "right_rpm": 0,
+    "driver_raw": -83815,
+    "encoder_raw": 3,
+    "steer_sw": 5712,
+    "drive_sw": 4176,
+    "left_code": 0,
+    "right_code": 0,
+    "left_code_age": 11,
+    "right_code_age": 1,
+    "steer_age": 61,
+    "drive_age": 41,
+    "bench_phase": 0,
+    "bench_step": 0,
+    "bench_fault": 0,
+    "drive_phase": 0,
+    "drive_step": 0,
+    "drive_fault": 0,
+    "last_abort": 0,
+    "encoder_error": 0,
+    "center_phase": 0,
+    "reserved0": 0,
+    "reserved1": 0,
+    "checksum": 0,
+    "fault_captured": 1,
+    "fault_dirty": 0,
+    "fault_storage": 2
+  },
+  "current_state": {
+    "fault_latched": 1,
+    "stop_reason": 14,
+    "fb_encoder_range_valid": 1,
+    "fb_steering_actual_mdeg": 54,
+    "fb_encoder_actual_mdeg": 54,
+    "coordinate_valid": 1,
+    "cfg_steering_center_count": 32632,
+    "runtime_center": -83962,
+    "encoder_raw": 3,
+    "driver_raw": -83815,
+    "power_command": 1
+  },
+  "startup_fault_interpretation": {
+    "evidence": "Fault snapshot gates=512 denotes runtime steering coordinate unavailable. Fault occurred at uptime 8222ms; encoder raw=3 and driver raw=-83815. Available current Config V5 center=32632 and scale=2710800.",
+    "inferred_motor_mdeg_using_saved_center": -42956,
+    "trip_mdeg": 30500,
+    "inference": "Before runtime coordinate became valid, the saved-center conversion exceeds the motor-angle hard range. The same ENCODER_RANGE reason covers motor-angle and independent encoder ranges. This points to startup-coordinate sequencing; no reproduced reset or physical movement test was performed.",
+    "current_motor_and_encoder_mdeg": 54
+  },
+  "boundaries": [
+    "No halt, reset, go, write, Flash programming, fault clearing, or CAN transmission performed by observer.",
+    "Runtime memory sampling is not atomic; scan durations are recorded. Queue entries are retained ISR storage, not guaranteed lossless CAN wire capture.",
+    "Full Flash and RAM backups may contain secrets and remain in ignored out/flash; only hashes and paths are indexed.",
+    "CAN reception and software processing do not establish physical movement, steering or power success.",
+    "dist was not modified."
+  ]
+}

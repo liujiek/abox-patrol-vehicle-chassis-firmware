@@ -1,0 +1,18 @@
+{
+  "product": "patrol_vehicle_chassis",
+  "version": "patrol-chassis-0.2.106",
+  "candidate": true,
+  "steering_executor_compiled": true,
+  "drive_executor_compiled": true,
+  "startup_permit": false,
+  "actuation_enabled": true,
+  "active_car": 0,
+  "commit": "192fe580c0b028c4def53704365106e4a9545c51",
+  "dirty": true,
+  "app_start": "0x08008000",
+  "app_end": "0x0803DFFF",
+  "config_recovery_page": "0x0803E000",
+  "config_page": "0x0803F800",
+  "size": 158212,
+  "sha256": "7DE562FDCA85AD54EA543EEDC5D9E2C936B83A99D583954327108CD15FE131C3"
+}

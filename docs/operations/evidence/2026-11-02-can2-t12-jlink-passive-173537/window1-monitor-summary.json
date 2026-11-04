@@ -1,0 +1,9 @@
+{
+  "mode": "ForceAttachTarget; inhibit retries; background reads only; no halt/reset/go/write",
+  "version": "patrol-chassis-0.2.105",
+  "app_sha256": "beebf1bb839ba5ddaa79a93b51da44e51eaba23b26fce8bbacb2ab32d4962cbd",
+  "started_at": "2026-11-02T17:38:54.774337+08:00",
+  "requested_seconds": 60.0,
+  "error": "RuntimeError: Read error 0x2000021c: -1/4",
+  "finished_at": "2026-11-02T17:39:34.694512+08:00"
+}

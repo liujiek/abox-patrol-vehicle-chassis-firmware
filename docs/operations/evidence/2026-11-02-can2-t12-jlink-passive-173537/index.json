@@ -1,0 +1,118 @@
+{
+  "created_at": "2026-11-02T17:43:03.546137+08:00",
+  "product": "patrol_vehicle_chassis",
+  "type": "passive live CAN2/T12 SWD evidence",
+  "analysis": "analysis.json",
+  "public_evidence": [
+    {
+      "path": "analysis.json",
+      "original_path": null,
+      "bytes": 5154,
+      "sha256": "a18dc542c048572132396d4a487b81057a8ef8462116a13a6350246aff2c934d"
+    },
+    {
+      "path": "can2-passive-abi-20261102.bin",
+      "original_path": "E:\\1_work\\ChassisCar\\abox-patrol-vehicle-chassis-firmware\\out\\logs\\can2-passive-abi-20261102.bin",
+      "bytes": 448,
+      "sha256": "b7e313ba639b87596f84fc0488894ae0605a53518cd4c224b06673dfc9ac7384"
+    },
+    {
+      "path": "can2-passive-abi-20261102.c",
+      "original_path": "E:\\1_work\\ChassisCar\\abox-patrol-vehicle-chassis-firmware\\out\\logs\\can2-passive-abi-20261102.c",
+      "bytes": 5581,
+      "sha256": "29b23dd4da1e0957ed74540eea5b3319ef97b53205ac73f7566d29ab52f883d6"
+    },
+    {
+      "path": "can2-passive-schema-20261102.json",
+      "original_path": "E:\\1_work\\ChassisCar\\abox-patrol-vehicle-chassis-firmware\\out\\logs\\can2-passive-schema-20261102.json",
+      "bytes": 12493,
+      "sha256": "adac78424e2611bffed1aee412fd31fbde26356d8142c82215c55f70af5f7170"
+    },
+    {
+      "path": "can2_passive_monitor_20261102.py",
+      "original_path": "E:\\1_work\\ChassisCar\\abox-patrol-vehicle-chassis-firmware\\out\\logs\\can2_passive_monitor_20261102.py",
+      "bytes": 6249,
+      "sha256": "b69d1ffecc7523c5e5be8e5c8d11bf4af775d21692ffa44ee31e05005760236b"
+    },
+    {
+      "path": "can2_passive_probe_20261102.py",
+      "original_path": "E:\\1_work\\ChassisCar\\abox-patrol-vehicle-chassis-firmware\\out\\logs\\can2_passive_probe_20261102.py",
+      "bytes": 4138,
+      "sha256": "21622c69e2690dda4e99448f27de46c846d138f143b88a725b8c666680492a2e"
+    },
+    {
+      "path": "can2_passive_schema_20261102.py",
+      "original_path": "E:\\1_work\\ChassisCar\\abox-patrol-vehicle-chassis-firmware\\out\\logs\\can2_passive_schema_20261102.py",
+      "bytes": 8905,
+      "sha256": "f43fc59da58fd8cc7c414bb2f7af954fd4c22b0fc323c491b2879b86e2a50b70"
+    },
+    {
+      "path": "protected-backups-index.json",
+      "original_path": null,
+      "bytes": 1925,
+      "sha256": "f95930c81c08e0412bf4364f6d2d754cd403ac696217b934637484c841769607"
+    },
+    {
+      "path": "window1-fault-snapshot-decoded.json",
+      "original_path": "E:\\1_work\\ChassisCar\\abox-patrol-vehicle-chassis-firmware\\out\\flash\\2026-11-02-can2-passive-173537-923675\\fault-snapshot-decoded.json",
+      "bytes": 720,
+      "sha256": "26b3c1b60164cd90b94f2704d7befddef717f6190174af3921bd1109a6872220"
+    },
+    {
+      "path": "window1-initial-can2-queue-entries.json",
+      "original_path": "E:\\1_work\\ChassisCar\\abox-patrol-vehicle-chassis-firmware\\out\\flash\\2026-11-02-can2-passive-173537-923675\\initial-can2-queue-entries.json",
+      "bytes": 1309,
+      "sha256": "d7dbf44ebf5ad7246581ff99ae164c4eb470b38511115861ec238987f7eeb906"
+    },
+    {
+      "path": "window1-monitor-summary.json",
+      "original_path": "E:\\1_work\\ChassisCar\\abox-patrol-vehicle-chassis-firmware\\out\\flash\\2026-11-02-can2-passive-173537-923675\\monitor-summary.json",
+      "bytes": 418,
+      "sha256": "80e2aa91d6a55e8adaf5c445eea1dda72ff6f712db36c7850146184f9cd76859"
+    },
+    {
+      "path": "window1-observed-window-summary.json",
+      "original_path": "E:\\1_work\\ChassisCar\\abox-patrol-vehicle-chassis-firmware\\out\\flash\\2026-11-02-can2-passive-173537-923675\\observed-window-summary.json",
+      "bytes": 649,
+      "sha256": "f3ecc7c7cca1dbb0292bd6807f51f3a6c054484c5a63d841a13a31cf514cc57b"
+    },
+    {
+      "path": "window1-preflight.json",
+      "original_path": "E:\\1_work\\ChassisCar\\abox-patrol-vehicle-chassis-firmware\\out\\flash\\2026-11-02-can2-passive-173537-923675\\preflight.json",
+      "bytes": 946,
+      "sha256": "13676fed24a9927ab8b5fbfd66fd5fde6b323879bc1e0ac6e497981b805b495d"
+    },
+    {
+      "path": "window1-samples.jsonl",
+      "original_path": "E:\\1_work\\ChassisCar\\abox-patrol-vehicle-chassis-firmware\\out\\flash\\2026-11-02-can2-passive-173537-923675\\samples.jsonl",
+      "bytes": 568616,
+      "sha256": "5dd24f3d189798b1bf015b1c2a6db33a91d158fd896dcb59aa53521b101e0d25"
+    },
+    {
+      "path": "window2-monitor-summary.json",
+      "original_path": "E:\\1_work\\ChassisCar\\abox-patrol-vehicle-chassis-firmware\\out\\flash\\2026-11-02-can2-passive-174015-878751\\monitor-summary.json",
+      "bytes": 5027,
+      "sha256": "a8dd2713352429d750c79dcc91c96bcfe8ce3380cfdd332d77885ec9cf1dc4f5"
+    },
+    {
+      "path": "window2-preflight-decoded.json",
+      "original_path": "E:\\1_work\\ChassisCar\\abox-patrol-vehicle-chassis-firmware\\out\\flash\\2026-11-02-can2-passive-174015-878751\\preflight-decoded.json",
+      "bytes": 2052,
+      "sha256": "a1052f255b17e83b209168cec924ddb0d64b0bd8cd202a3bddc8cac91daa0c93"
+    },
+    {
+      "path": "window2-preflight.json",
+      "original_path": "E:\\1_work\\ChassisCar\\abox-patrol-vehicle-chassis-firmware\\out\\flash\\2026-11-02-can2-passive-174015-878751\\preflight.json",
+      "bytes": 946,
+      "sha256": "8d79915f99e7c4f28201fe68a7167b24a7f7b0cffcf8eb35a519789de17ebabf"
+    },
+    {
+      "path": "window2-samples.jsonl",
+      "original_path": "E:\\1_work\\ChassisCar\\abox-patrol-vehicle-chassis-firmware\\out\\flash\\2026-11-02-can2-passive-174015-878751\\samples.jsonl",
+      "bytes": 303331,
+      "sha256": "e915c556ec6f7190e801ec763854416550347c53654a1a7fafb78d8f3b1b28b0"
+    }
+  ],
+  "protected_evidence_index": "protected-backups-index.json",
+  "deletions_performed": false
+}
