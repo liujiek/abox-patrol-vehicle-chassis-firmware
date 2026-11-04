@@ -28,6 +28,11 @@ uint32_t PatrolRuntimePort_Now(void) { return mock_now; }
 const ChassisControl* RemoteService_State(void) { return &mock_control; }
 void RemoteService_Revoke(void) { mock_control.session_active = 0; mock_control.enable_request = 0; }
 void RemoteService_SetMaintenance(uint8_t active) { mock_control.feedback.motion_inhibited = active; }
+void RemoteService_CollisionBrakeProcessed(uint8_t stopped)
+{
+    mock_control.collision &= (uint8_t)~CHASSIS_COLLISION_PENDING;
+    if (stopped) mock_control.collision &= (uint8_t)~CHASSIS_COLLISION_BRAKING;
+}
 void RemoteService_ExecutionFault(void) { mock_control.fault_latched = 1; }
 void RemoteService_SafetyFault(ChassisStopReason reason)
 {
@@ -41,6 +46,12 @@ void RemoteService_SafetyFault(ChassisStopReason reason)
 void RemoteService_CompleteFaultStop(void) { mock_control.fault_pending = 0; mock_control.fault_latched = 1; }
 #endif
 #ifndef CENTER_HOST_REAL_CONTROL
+uint8_t ChassisControl_CollisionBlocked(const ChassisControl* c)
+{
+    return (c->collision & CHASSIS_COLLISION_MONITORED) &&
+        (!(c->collision & CHASSIS_COLLISION_VALID) ||
+         (c->collision & (CHASSIS_COLLISION_PHASE_MASK | CHASSIS_COLLISION_BRAKING)));
+}
 uint8_t ChassisControl_SafetyReady(const ChassisControl* c, uint32_t now)
 { (void)now; return !c->fault_latched && c->feedback.calibrated && c->feedback.power_ready; }
 ChassisStopReason ChassisControl_RuntimeSafetyReason(const ChassisControl* c, uint32_t now)

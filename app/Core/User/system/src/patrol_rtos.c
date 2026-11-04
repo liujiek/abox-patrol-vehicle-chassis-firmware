@@ -296,6 +296,12 @@ static void Patrol_SafetyControlTask(void *argument)
     for (;;)
     {
         VehiclePowerPort_Poll(HAL_GetTick());
+        /* B6/IN3/PC1 is front, B7/IN4/PC0 is rear. Only stable, valid optocoupler samples are used. */
+        ABoxBoardIoInputs collision_inputs = {0};
+        uint8_t collision_valid = VehiclePowerPort_InputSnapshot(&collision_inputs) == ABOX_BOARD_IO_OK &&
+            (collision_inputs.valid_mask & 0x0cU) == 0x0cU;
+        RemoteService_CollisionInputs((uint8_t)((collision_inputs.stable_mask >> 2) & 3U),
+            collision_valid, HAL_GetTick());
         taskENTER_CRITICAL();
         RemoteService_SafetyTick(HAL_GetTick());
         PatrolCanRemote_Tick(HAL_GetTick(),

@@ -1,0 +1,17 @@
+Build type: Release
+-- Configuring done (0.2s)
+-- Generating done (0.2s)
+-- Build files have been written to: E:/1_work/ChassisCar/abox-patrol-vehicle-chassis-firmware/app/build/BenchSteering
+[1/5] Building C object CMakeFiles/Patrol_Vehicle_Chassis_App.dir/Core/User/motion/src/bench_drive.c.obj
+[2/5] Building C object CMakeFiles/Patrol_Vehicle_Chassis_App.dir/Core/User/motion/src/bench_steering.c.obj
+[3/5] Building C object CMakeFiles/Patrol_Vehicle_Chassis_App.dir/Core/User/motion/src/center_calibration.c.obj
+[4/5] Building C object CMakeFiles/Patrol_Vehicle_Chassis_App.dir/Core/User/motion/src/patrol_runtime.c.obj
+[5/5] Linking C executable Patrol_Vehicle_Chassis_App.elf
+Memory region         Used Size  Region Size  %age Used
+             RAM:         60 KB        64 KB     93.75%
+           FLASH:      159468 B       216 KB     72.10%
+PASS calibration stack: known frames 2320 + 1024 byte reserve <= 4096
+PASS MQTT trial save stack: known frames 2800 + 1024 byte reserve <= 4096
+PASS CANopen fault stack: known frames 448 + 512 byte library reserve <= 1024
+PASS center commit stack: known frames 1712 + 1024 byte reserve <= 4096
+Bench candidate: E:\1_work\ChassisCar\abox-patrol-vehicle-chassis-firmware\out\candidates\bench-drive

@@ -43,6 +43,8 @@ static void stop_remote(uint32_t now_ms)
 // 将 T12 有符号摇杆量换算为转向目标。按满量程 450 映射到正负 25000 mdeg，并钳位异常超幅输入。
 static int32_t map_steering(int16_t raw)
 {
+    // 与防撞恢复使用同一中位死区，避免确认回中后把微小漂移重新解释为转向动作。
+    if (raw >= -CHASSIS_COLLISION_NEUTRAL_RAW && raw <= CHASSIS_COLLISION_NEUTRAL_RAW) return 0;
     int32_t value = ((int32_t)raw * PATROL_PHY_REMOTE_MAX_ANGLE_MDEG) /
                     PATROL_PHY_REMOTE_FULL_SCALE;
     if (value > PATROL_PHY_REMOTE_MAX_ANGLE_MDEG) value = PATROL_PHY_REMOTE_MAX_ANGLE_MDEG;
@@ -53,6 +55,7 @@ static int32_t map_steering(int16_t raw)
 // 将 T12 油门摇杆量换算为车体目标转速。按满量程 450 映射到 CHASSIS_MAX_RPM，输出钳位于当前正负 2000 rpm 上限。
 static int16_t map_rpm(int16_t raw)
 {
+    if (raw >= -CHASSIS_COLLISION_NEUTRAL_RAW && raw <= CHASSIS_COLLISION_NEUTRAL_RAW) return 0;
     int32_t value = ((int32_t)raw * PATROL_PHY_REMOTE_MAX_RPM) /
                     PATROL_PHY_REMOTE_FULL_SCALE;
     if (value > PATROL_PHY_REMOTE_MAX_RPM) value = PATROL_PHY_REMOTE_MAX_RPM;
@@ -100,7 +103,7 @@ uint8_t PatrolPhyRemote_OnFrame(const PatrolCanFrame* frame, uint32_t received_m
     }
 
     if (frame->id == PATROL_PHY_REMOTE_SWITCH_ID) {
-        if (frame->dlc == 8U) {6
+        if (frame->dlc == 8U) {
             if (switch_seen && (int32_t)(received_ms - last_switch_ms) < 0) return 1U;
             switch_seen = 1U;
             last_switch_ms = received_ms;
@@ -140,15 +143,17 @@ uint8_t PatrolPhyRemote_OnFrame(const PatrolCanFrame* frame, uint32_t received_m
     }
 
     if (frame->id == PATROL_PHY_REMOTE_JOYSTICK_ID) {
+        int16_t raw_steer = (int16_t)((uint16_t)frame->data[0] | ((uint16_t)frame->data[1] << 8));
+        int16_t raw_throttle = (int16_t)((uint16_t)frame->data[4] | ((uint16_t)frame->data[5] << 8));
+        // 未接管时也可完成防撞回中确认，但必须是 A 开启且开关流新鲜的实体手柄。
+        if (last_enable && switch_seen == 1U &&
+            (uint32_t)(now_ms - last_switch_ms) < PATROL_PHY_REMOTE_LEASE_MS)
+            RemoteService_CollisionJoystick(raw_steer, raw_throttle, received_ms, now_ms);
         if (frame->dlc == 8U && armed) {
             if (!switch_seen || (uint32_t)(now_ms - last_switch_ms) >= PATROL_PHY_REMOTE_LEASE_MS) {
                 stop_remote(now_ms);
                 return 1U;
             }
-            int16_t raw_steer = (int16_t)((uint16_t)frame->data[0] |
-                                         ((uint16_t)frame->data[1] << 8));
-            int16_t raw_throttle = (int16_t)((uint16_t)frame->data[4] |
-                                            ((uint16_t)frame->data[5] << 8));
             if (!RemoteService_ApplyLocal("renew", PATROL_PHY_REMOTE_SESSION,
                                           ++control_seq, PATROL_PHY_REMOTE_LEASE_MS,
                                           map_rpm(raw_throttle), map_steering(raw_steer),

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import hashlib
 import os
 from pathlib import Path
 import re
@@ -234,6 +235,16 @@ class WorkspaceMaintenanceTests(unittest.TestCase):
         for doc in [root / "README.md", *(root / "docs").rglob("*.md")]:
             if "archive" in doc.parts:
                 continue  # Original vendor input stays byte-for-byte unchanged.
+            relative = doc.relative_to(root).parts
+            if relative[:3] == ("docs", "operations", "evidence") and len(relative) > 5 and relative[4] == "source":
+                # Frozen source links refer to their ORIGINAL checkout location, not the evidence directory.
+                # Verify immutable bytes against the package index instead of treating snapshots as live runbooks.
+                package = root.joinpath(*relative[:4])
+                snapshot_index = json.loads((package / "index.json").read_text(encoding="utf-8-sig"))
+                name = doc.relative_to(package).as_posix()
+                entry = next(item for item in snapshot_index["artifacts"] if item["path"] == name)
+                self.assertEqual(hashlib.sha256(doc.read_bytes()).hexdigest(), entry["sha256"])
+                continue
             for target in re.findall(r"\]\(([^)]+)\)", doc.read_text(encoding="utf-8-sig")):
                 if "://" in target or target.startswith("#"):
                     continue

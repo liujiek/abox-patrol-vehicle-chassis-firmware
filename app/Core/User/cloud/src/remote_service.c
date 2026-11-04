@@ -119,7 +119,18 @@ void RemoteService_Init(void)
     ChassisFeedback feedback = {0};
     uint8_t drive_brake = g_control.drive_brake;
     uint8_t maintenance = g_control.feedback.motion_inhibited;
+    uint8_t collision = g_control.collision;
+    uint32_t collision_at = g_control.reversal_started_ms, joystick_at = g_control.last_zero_feedback_ms;
+    int32_t collision_angle = g_control.target_steering_mdeg;
     ChassisControl_Init(&g_control);
+    /* Software fault reset must not bypass an unfinished physical collision recovery. */
+    g_control.collision = collision;
+    if (ChassisControl_CollisionBlocked(&g_control)) {
+        g_control.reversal_started_ms = collision_at;
+        g_control.last_zero_feedback_ms = joystick_at;
+        g_control.target_steering_mdeg = collision_angle;
+        g_control.auto_center_inhibited = 1U;
+    }
     ChassisControl_SetFaultStopHandler(&g_control, PatrolRuntime_RequestFaultStop);
     /* Fault reset/reinitialization cannot release a physical brake switch. */
     ChassisControl_SetDriveBrake(&g_control, drive_brake);
@@ -183,6 +194,27 @@ void RemoteService_SetDriveBrake(uint8_t active)
 {
     taskENTER_CRITICAL();
     ChassisControl_SetDriveBrake(&g_control, active);
+    taskEXIT_CRITICAL();
+}
+
+void RemoteService_CollisionInputs(uint8_t contacts, uint8_t valid, uint32_t now_ms)
+{
+    taskENTER_CRITICAL();
+    ChassisControl_CollisionInputs(&g_control, contacts, valid, now_ms);
+    taskEXIT_CRITICAL();
+}
+
+void RemoteService_CollisionJoystick(int16_t steer, int16_t throttle, uint32_t received_ms, uint32_t now_ms)
+{
+    taskENTER_CRITICAL();
+    ChassisControl_CollisionJoystick(&g_control, steer, throttle, received_ms, now_ms);
+    taskEXIT_CRITICAL();
+}
+
+void RemoteService_CollisionBrakeProcessed(uint8_t stopped)
+{
+    taskENTER_CRITICAL();
+    ChassisControl_CollisionBrakeProcessed(&g_control, stopped);
     taskEXIT_CRITICAL();
 }
 

@@ -114,5 +114,20 @@ int main(void)
     mock_snapshot.left_actual_rpm=30; sample(7000);
     assert(!mock_power && !mock_control.fault_latched);
     puts("PASS startup wait is bounded at seven seconds, including monotonic wrap");
+
+    fixture(); ready();
+    assert(ChassisControl_Apply(&mock_control,"acquire","test",1,1000,400,0,mock_now));
+    g_motion.bench.phase=BENCH_ACTIVE; g_motion.bench.step=16;
+    g_motion.bench.minimum=INT32_MIN; g_motion.bench.maximum=INT32_MAX;
+    g_motion.bench.limit_mdeg=30000; g_motion.bench.center=g_motion.coordinate.runtime_center;
+    g_motion.drive.phase=BENCH_ACTIVE; g_motion.drive.step=12;
+    g_motion.drive.applied=g_motion.drive.applied_left=g_motion.drive.applied_right=400;
+    ChassisControl_CollisionInputs(&mock_control,1,1,mock_now);
+    PatrolRuntime_Tick();
+    assert(g_motion.drive.phase==BENCH_ACTIVE && g_motion.drive.reversing==3U);
+    assert(g_motion.drive.writing==0 && !mock_control.fault_latched && !mock_control.fault_pending);
+    assert(mock_control.session_active && mock_control.enable_request && mock_power);
+    assert(g_motion.bench.phase==BENCH_ACTIVE && !g_motion.auto_center.requested);
+    puts("PASS real runtime collision uses enabled zero hold, preserves authorization and cancels auto centering");
     return 0;
 }

@@ -1,0 +1,257 @@
+{
+  "product": "patrol_vehicle_chassis",
+  "package_number": "0107",
+  "manifest": "flash.manifest.json",
+  "artifacts": [
+    {
+      "path": "artifacts/candidate.manifest.json",
+      "bytes": 548,
+      "sha256": "f61fe16fa86fd55de613a7d2a1963e25be766695a66380a1d514cf9214649317"
+    },
+    {
+      "path": "artifacts/Patrol_Vehicle_Chassis_App.bin",
+      "bytes": 159468,
+      "sha256": "439bb4b6d3719977d62ec699e0885be217455f8267a6d05b3f32d7748b22e4ee"
+    },
+    {
+      "path": "artifacts/Patrol_Vehicle_Chassis_App.elf",
+      "bytes": 270256,
+      "sha256": "e59c1addf0616d13fa2b61cd1a42c3c12ad97621abd8722d4c7c60b05e63e8cc"
+    },
+    {
+      "path": "artifacts/Patrol_Vehicle_Chassis_App.map",
+      "bytes": 672817,
+      "sha256": "1b69a0de4ac61f362362f16f2e7034d36d53e4eb7f520fcc885f275705bed996"
+    },
+    {
+      "path": "BootState_A.bin",
+      "bytes": 2048,
+      "sha256": "2557bf847c40abe7debe8e86ab4fe9b794705dc78ad6659b73904d68ae4b78ab"
+    },
+    {
+      "path": "BootState_B.bin",
+      "bytes": 2048,
+      "sha256": "d0ff1b294b5288d1ae1421eadf5b2d38a8752b76d472ff30bed9028e25b1c5b8"
+    },
+    {
+      "path": "flash.manifest.json",
+      "bytes": 7296,
+      "sha256": "f8f39036a1b5dd6787ea55836ac61fb642ed4d83de98c16c5b14223fa60ea1e2"
+    },
+    {
+      "path": "Patrol_Vehicle_Chassis_Full.bin",
+      "bytes": 192236,
+      "sha256": "e0edbb8717a8d72271ef9eec276089a7faf028de1b2deb2f99ee1ba778c8f0bc"
+    },
+    {
+      "path": "README.md",
+      "bytes": 2414,
+      "sha256": "b9fb3e6cf7de1e3bedb220178cad72fcc3efa9b3db1fab0dad8f74a3e1c4c7c3"
+    },
+    {
+      "path": "source/app/Core/Src/main.c",
+      "bytes": 8653,
+      "sha256": "383853ec790ae965f4931a2551c6212c697723bff89e7742c47ad5d146ee7a4b"
+    },
+    {
+      "path": "source/app/Core/User/cloud/include/remote_service.h",
+      "bytes": 4450,
+      "sha256": "1f0ee864f7795331ef6489f907366825400a8ed58e73f06cd8b015d86ffb8f1d"
+    },
+    {
+      "path": "source/app/Core/User/cloud/src/remote_service.c",
+      "bytes": 19291,
+      "sha256": "32623cddff52ef86e21b301eafb1f376bb46a33b341abda0cb9515c63751ec14"
+    },
+    {
+      "path": "source/app/Core/User/motion/include/bench_drive.h",
+      "bytes": 3462,
+      "sha256": "60578826f06e8377eb543da11aeb68a0e7fd2474d61bdfceea1fb2954b4f00ae"
+    },
+    {
+      "path": "source/app/Core/User/motion/include/bench_steering.h",
+      "bytes": 4039,
+      "sha256": "d233128db834a6fe8e6a9bb763ffaf3e0e95551e4c143dd0adb17e4582e610ed"
+    },
+    {
+      "path": "source/app/Core/User/motion/include/chassis_control.h",
+      "bytes": 7102,
+      "sha256": "5d6b48f601c3870059b0477353e8cd6919c3ce777388054afed8eb1a941b9afd"
+    },
+    {
+      "path": "source/app/Core/User/motion/src/bench_drive.c",
+      "bytes": 18988,
+      "sha256": "a1291091eb6f5346b350318816c8e6c2e2d650762fd31ea70b72d6220697962f"
+    },
+    {
+      "path": "source/app/Core/User/motion/src/bench_steering.c",
+      "bytes": 27612,
+      "sha256": "50b086ae178848f6587eead0040bded9ef2df5c10e4b2c94d6e174b5bba491c5"
+    },
+    {
+      "path": "source/app/Core/User/motion/src/chassis_control.c",
+      "bytes": 17306,
+      "sha256": "aab519e968729365010a452953291dbbde1c64bc10bd00b989cdbf369d986af1"
+    },
+    {
+      "path": "source/app/Core/User/motion/src/patrol_phy_remote.c",
+      "bytes": 9195,
+      "sha256": "ed9e4d84e214035ddef9d0a45c1f51893ca522038d52f797025119310b3dd2ee"
+    },
+    {
+      "path": "source/app/Core/User/motion/src/patrol_runtime.c",
+      "bytes": 50791,
+      "sha256": "d3a1aef2ee632c80057007ffd91f6c570f5ffc1d8f4673f43929ab5bb602f599"
+    },
+    {
+      "path": "source/app/Core/User/system/src/patrol_rtos.c",
+      "bytes": 29786,
+      "sha256": "5a2e7505af0133095fabe1163d90ee9e9dcf0c99b6bb38f61546ece4154b3c1d"
+    },
+    {
+      "path": "source/docs/CURRENT.md",
+      "bytes": 101459,
+      "sha256": "9499336f98f9e3e0001beafec67768e311dc964bd84d7c301e00e35fbc01269a"
+    },
+    {
+      "path": "source/tests/can_remote_test.c",
+      "bytes": 22673,
+      "sha256": "7eee1bc8881c1f56409fd4cc445682e41f7103993041d4af2352c7f0c251ffec"
+    },
+    {
+      "path": "source/tests/center_runtime_stubs.h",
+      "bytes": 6453,
+      "sha256": "d0d01d8c28997ef457eeeafd5d4bfbf01007784e40b6455b8165abf3836218cc"
+    },
+    {
+      "path": "source/tests/collision_control_cases.c",
+      "bytes": 9205,
+      "sha256": "739b4e4173e0915340121eda6ea543b4f341aaa96ecc9e9ef4ed765a61f15eef"
+    },
+    {
+      "path": "source/tests/startup_calibration_runtime_cases.c",
+      "bytes": 7245,
+      "sha256": "ca067eeffba5713cde24008498a744f12311096b13de25afc0ab8ef550b8d05e"
+    },
+    {
+      "path": "source/tests/test_collision_control.py",
+      "bytes": 1173,
+      "sha256": "727911a7f37a3c52a353a34dc7e4fe20bb892eebf394f29472a02e0e38b73e95"
+    },
+    {
+      "path": "source/tools/verify_can2_stack.py",
+      "bytes": 7391,
+      "sha256": "36be27c7ce8e068f19eccdbb2c8f7cda7cb14a47b5f21d43409dbf7f5c3e8ed5"
+    },
+    {
+      "path": "source/VERSION",
+      "bytes": 23,
+      "sha256": "5814d499422541d4609e421020a3b54408d8188f5d7e627d6339b89d35188e44"
+    },
+    {
+      "path": "validation/arm-build-final.log",
+      "bytes": 1264,
+      "sha256": "105b3b20f7ccdd5e8e7beaab65de4fc2b02821524a9031baf938156e106840e0"
+    },
+    {
+      "path": "validation/arm-layout-build.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "validation/arm-layout-extract.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "validation/arm-layout.bin",
+      "bytes": 24,
+      "sha256": "f7e403b1564a80370895a32a5d3ae77925a4332fcb97699846d76eab3d9eff19"
+    },
+    {
+      "path": "validation/arm-layout.c",
+      "bytes": 263,
+      "sha256": "aab73a022e9b53f6a1c648eac03c50a48da3cf21b6f8f76e8de749d92058fc8c"
+    },
+    {
+      "path": "validation/arm-layout.o",
+      "bytes": 848,
+      "sha256": "6d30a7cdba03618f0b6b6eaf39b7c413233d69353a8ce2365500bc957bef793f"
+    },
+    {
+      "path": "validation/baseline-tests.log",
+      "bytes": 153710,
+      "sha256": "7f366d59aa0adbb753377d23a742cd3de7f00dcf99ec295d1a86326054272c32"
+    },
+    {
+      "path": "validation/bench-stack.log",
+      "bytes": 298,
+      "sha256": "242ff0a9cca66a5dda4819bfc2e6c4a43ea84e10da011a6216a4e2d66dedeca7"
+    },
+    {
+      "path": "validation/can2-stack-final.log",
+      "bytes": 1867,
+      "sha256": "bd015e7effe8c74eb672fe40403f550e0ff62c5bf3d957673885e35f65b7a08a"
+    },
+    {
+      "path": "validation/can2-stack.log",
+      "bytes": 1867,
+      "sha256": "bd015e7effe8c74eb672fe40403f550e0ff62c5bf3d957673885e35f65b7a08a"
+    },
+    {
+      "path": "validation/candidate-validation.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "validation/frozen-boot.log",
+      "bytes": 208,
+      "sha256": "bbfc3d831c9390d994c173862385a257e5a7f9af896d96c2f1e29684457e28f2"
+    },
+    {
+      "path": "validation/full-tests-final.log",
+      "bytes": 154080,
+      "sha256": "e961018842dc435e073fea412decc752fef30ef1f775aa51a6bdb46b5bb704e6"
+    },
+    {
+      "path": "validation/layout.log",
+      "bytes": 253,
+      "sha256": "0c7076fd7c4b9a18e0f7173bc168689737dd8035c8f8093927e1a7e29c6ab9b2"
+    },
+    {
+      "path": "validation/package_0107.py",
+      "bytes": 11264,
+      "sha256": "38b120d2bb9c246b5eff912a8cccb3818b04f20f462e7ff96b14359287c155ed"
+    },
+    {
+      "path": "validation/state-create.log",
+      "bytes": 264,
+      "sha256": "99d5564be24825a4bc2d22efc6d602b6da348638e4d6936554e98a24442be326"
+    },
+    {
+      "path": "validation/state-parser-build.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "validation/state-parser.log",
+      "bytes": 142,
+      "sha256": "8ac9b32b76c02f15697fd18e023def736a07db7884456b37e8d220d05e995cbf"
+    },
+    {
+      "path": "validation/symbols.log",
+      "bytes": 63556,
+      "sha256": "f9748ad09d2f29e12b16ac57728009b5d5c8aa8c9da1b9b4989f5a8862e3a102"
+    },
+    {
+      "path": "validation/verify-state.c",
+      "bytes": 4087,
+      "sha256": "0c5915c2d2f3cabfcf40c6c83a8a64f1b5c375f2056665e9c183a84834e7c8f6"
+    },
+    {
+      "path": "validation/verify-state.exe",
+      "bytes": 70199,
+      "sha256": "9ba988091cae4221ab4a055595f91184273fb77c4fd71df27f689e64cdd02a14"
+    }
+  ]
+}

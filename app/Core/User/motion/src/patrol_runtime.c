@@ -592,6 +592,14 @@ void PatrolRuntime_Tick(void)
         const PatrolRemoteConfigV5_t* cfg = PatrolConfig_Get();
         uint8_t controlled_feedback_stop;
         PatrolRuntime_ApplyReset(now);
+        if (c->collision & CHASSIS_COLLISION_PENDING) {
+            // 一次新挤压对应一次双轮零速确认；不调用普通 Stop（它会撤使能）。
+            BenchDrive_CollisionHold(&g_motion.drive, now);
+            BenchSteering_CollisionHold(&g_motion.bench);
+            RemoteService_CollisionBrakeProcessed(0U);
+        }
+        if ((c->collision & CHASSIS_COLLISION_BRAKING) && BenchDrive_CollisionStopped(&g_motion.drive))
+            RemoteService_CollisionBrakeProcessed(1U);
         uint8_t normal_safe = g_motion.coordinate.valid && VehiclePowerOutput_IsOn() &&
             !PatrolRuntimePort_CanBusOffActive() && ChassisControl_SafetyReady(c, now);
         uint8_t remote_requested = c->session_active && c->enable_request &&
@@ -655,7 +663,8 @@ void PatrolRuntime_Tick(void)
         uint8_t safe = center_executor_active ? center_safe : normal_safe;
         uint8_t local_safe = auto_center_safe(c, now);
         uint8_t local_moving = 0U;
-        if (remote_requested || CenterCalibration_IsActive() || PatrolCanRemote_CalibrationPrepareActive())
+        if (remote_requested || ChassisControl_CollisionBlocked(c) ||
+            CenterCalibration_IsActive() || PatrolCanRemote_CalibrationPrepareActive())
             PatrolAutoCenter_Cancel(&g_motion.auto_center);
         else {
             /* A lost lease revokes remote targets. Local centering owns only
@@ -775,6 +784,12 @@ void PatrolRuntime_Tick(void)
         PatrolRuntimePort_Enter();
         /* 高优先级安全任务可能在普通帧选出后启动故障停机；任何旧 owner 的帧都必须丢弃。 */
         if (fault_stop.active || RemoteService_State()->fault_pending) have_request = 0U;
+        if (have_request && bench_frame && (RemoteService_State()->collision & CHASSIS_COLLISION_PENDING)) {
+            /* 新碰撞可能在选帧与发送之间到达；丢弃尚未提交的旧运动帧，下周期优先执行零速保持。 */
+            if (bench_frame == 2U) { g_motion.drive.pending = 0U; g_motion.drive.verify = 0U; }
+            else BenchSteering_CollisionDiscard(&g_motion.bench);
+            have_request = 0U;
+        }
         /* A traction inhibit can arrive after frame selection. Discard an old drive
          * command and start its bounded zero/disable sequence, without touching
          * the steering executor or the shared session. */

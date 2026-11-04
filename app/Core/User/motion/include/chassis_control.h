@@ -8,6 +8,21 @@
 #define CHASSIS_MAX_LEASE_MS 1000U
 #define CHASSIS_FEEDBACK_TIMEOUT_MS 250U
 #define CHASSIS_STEERING_PAIR_SKEW_MS 30U
+/* B6/IN3/PC1 = front; B7/IN4/PC0 = rear, optocoupler output high = pressed. */
+#define CHASSIS_COLLISION_FRONT 1U
+#define CHASSIS_COLLISION_REAR 2U
+#define CHASSIS_COLLISION_VALID 4U
+#define CHASSIS_COLLISION_DELAY 8U
+#define CHASSIS_COLLISION_WAIT_NEUTRAL 16U
+#define CHASSIS_COLLISION_NEUTRAL_TIMING 24U
+#define CHASSIS_COLLISION_PHASE_MASK 24U
+#define CHASSIS_COLLISION_BRAKING 32U
+#define CHASSIS_COLLISION_PENDING 64U
+#define CHASSIS_COLLISION_MONITORED 128U
+#define CHASSIS_COLLISION_IGNORE_MS 1000U
+#define CHASSIS_COLLISION_NEUTRAL_MS 1000U
+#define CHASSIS_COLLISION_SAMPLE_MS 100U
+#define CHASSIS_COLLISION_NEUTRAL_RAW 10 /* T12 raw full scale is +/-450. */
 
 typedef enum {
     CHASSIS_STOP_NONE = 0,
@@ -68,9 +83,19 @@ typedef struct {
     uint8_t drive_brake; /* Traction-only inhibit; steering/session stay authorized. */
     uint8_t fault_pending; /* 已禁止运动，正在优先撤使能，尚未完成故障锁存。 */
     ChassisStopReason stop_reason;
+    uint8_t collision; /* Uses ARM padding: contacts, validity and recovery phase. */
     ChassisFeedback feedback;
     uint8_t (*request_fault_stop)(void);
 } ChassisControl;
+
+// 发布已消抖的两路输入；新受压启动一次保持使能停车，不把碰撞当作故障。valid=0 时禁止恢复。
+void ChassisControl_CollisionInputs(ChassisControl* c, uint8_t contacts, uint8_t valid, uint32_t now);
+// 仅由新鲜 T12 原始摇杆帧调用：先屏蔽 1 秒，再连续双摇杆回中超过 1 秒；丢帧或偏离均重新计时。
+void ChassisControl_CollisionJoystick(ChassisControl* c, int16_t steer, int16_t throttle,
+                                    uint32_t received, uint32_t now);
+uint8_t ChassisControl_CollisionBlocked(const ChassisControl* c);
+// 消费停车事件及报告执行器真实双轮停车确认；不改变使能、会话或故障锁存。
+void ChassisControl_CollisionBrakeProcessed(ChassisControl* c, uint8_t stopped);
 
 // 初始化底盘控制上下文到未标定的安全默认状态。清空会话、目标、反馈和换向计数；初始化本身不会使能电机，后续仍须通过反馈安全门禁。
 void ChassisControl_Init(ChassisControl* control);

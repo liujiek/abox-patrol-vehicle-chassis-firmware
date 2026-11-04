@@ -321,6 +321,33 @@ static void maintenance_exclusion_cases(void)
     assert(!VehiclePowerOutput_IsOn() && !state()->enable_request);
     puts("PASS maintenance excludes all ordinary owners, keeps STOP, requires handset release and expires safely");
 }
+
+static void collision_handset_cases(void)
+{
+    init(); switches(1,0); joystick(225,180);
+    now += 10; healthy();
+    RemoteService_CollisionInputs(CHASSIS_COLLISION_FRONT,1,now);
+    RemoteService_CollisionBrakeProcessed(1); /* This protocol fixture has no real motor executor. */
+    uint32_t impact = now;
+    for (unsigned dt = 0; dt < 1000; dt += 40) {
+        now = impact + dt; healthy(); switches(1,0); joystick(0,0); RemoteService_SafetyTick(now);
+        assert(ChassisControl_CollisionBlocked(state()));
+        assert(state()->enable_request && state()->session_active && state()->target_rpm == 0);
+        assert(!state()->fault_pending && !state()->fault_latched);
+    }
+    for (unsigned dt = 0; dt <= 1000; dt += 40) {
+        now = impact + 1000 + dt; healthy(); switches(1,0); joystick(0,0); RemoteService_SafetyTick(now);
+        assert(ChassisControl_CollisionBlocked(state()));
+    }
+    now += 40; healthy(); switches(1,0); joystick(0,0); RemoteService_SafetyTick(now);
+    assert(!ChassisControl_CollisionBlocked(state()) && state()->enable_request);
+    joystick(225,0); assert(state()->target_rpm == 0); /* Front remains pressed. */
+    joystick(-225,0); assert(state()->target_rpm == 0 && state()->reversal_pending);
+    for (unsigned i=0;i<3;i++) { now+=40; healthy(); switches(1,0); joystick(-225,0); RemoteService_SafetyTick(now); }
+    assert(state()->target_rpm == -1000 && !state()->fault_latched && VehiclePowerOutput_IsOn());
+    RemoteService_CollisionInputs(0,1,now);
+    puts("PASS real T12 sequential 1s/strictly-over-1s recovery, enabled zero, front reverse-only and fresh reversal");
+}
 int main(void)
 {
     init(); assert(send(PATROL_CAN_QUERY,1,0,0)==PATROL_CAN_OK); assert(!state()->enable_request);
@@ -422,6 +449,7 @@ int main(void)
     physical_b_ignored_cases();
     calibration_cases();
     maintenance_exclusion_cases();
+    collision_handset_cases();
     puts("CAN2 motion and native center-calibration bridge: PASS");
     return 0;
 }

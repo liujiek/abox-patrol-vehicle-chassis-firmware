@@ -36,6 +36,10 @@ void RemoteService_SetMaintenance(uint8_t active);
 /* Internal traction inhibit; independent of handset buttons and steering. */
 // 设置受临界区保护的内部行走禁用位。只限制行走并取消待换向目标，不撤销转向会话；当前 T12 B 键不调用此接口。
 void RemoteService_SetDriveBrake(uint8_t active);
+// 防撞只改变运动目标与恢复门禁；不撤销现有使能，不用碰撞事件调用故障锁存入口。
+void RemoteService_CollisionInputs(uint8_t contacts, uint8_t valid, uint32_t now_ms);
+void RemoteService_CollisionJoystick(int16_t steer, int16_t throttle, uint32_t received_ms, uint32_t now_ms);
+void RemoteService_CollisionBrakeProcessed(uint8_t stopped);
 /* Local transports share the same owner, safety checks and lease watchdog.
  * No network clock or JSON envelope is required on the physical CAN port. */
 // 处理实体遥控和 CAN2 等本地控制请求。与云端共用会话归属、租约和安全门禁；stop 保持可执行，其他动作不能在标定占用或安全条件不满足时进入。
