@@ -47,6 +47,23 @@ class PatrolScaffoldTests(unittest.TestCase):
         self.assertIn("request.data[0] == 0x40U", rtos)
         self.assertNotIn("PatrolCanopen_SdoWrite", rtos)
 
+    def test_collision_inputs_use_common_pa6_pa7_mcu_pins(self):
+        board_io = (ROOT / "platform/targets/stm32f105_ec800_v1/board_io_stm32f105.c").read_text(
+            encoding="utf-8")
+        rtos = (ROOT / "app/Core/User/system/src/patrol_rtos.c").read_text(encoding="utf-8")
+        inputs = re.search(r"static const BoardPin inputs\[[^\]]+\] = \{(.*?)\};", board_io, re.S)
+        self.assertIsNotNone(inputs)
+        pins = re.findall(r"\{(GPIO[A-Z]), GPIO_PIN_(\d+)\}", inputs.group(1))
+        self.assertEqual(pins, [
+            ("GPIOC", "3"), ("GPIOC", "2"), ("GPIOC", "1"), ("GPIOC", "0"),
+            ("GPIOA", "7"), ("GPIOA", "6"), ("GPIOA", "5"), ("GPIOA", "4"),
+        ])
+        # Both board revisions route collision front/rear to PA6/PA7. Keep the
+        # June enum names because the platform IO table remains June-compatible;
+        # switching to IN3/IN4 would select PC1/PC0 and fail on the November board.
+        self.assertIn("#define PATROL_COLLISION_FRONT_INPUT ABOX_BOARD_IO_IN6", rtos)
+        self.assertIn("#define PATROL_COLLISION_REAR_INPUT  ABOX_BOARD_IO_IN5", rtos)
+
     def test_product_version_has_one_external_default_and_optional_script_override(self):
         version = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
         self.assertRegex(version, r"^patrol-chassis-\d+\.\d+\.\d+$")

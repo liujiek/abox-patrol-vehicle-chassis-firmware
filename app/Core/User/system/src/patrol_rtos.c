@@ -42,6 +42,29 @@
 #define PATROL_EVENT_CAN_ERROR (1U << 3)
 #define PATROL_HEALTH_REQUIRED (PATROL_HEALTH_SAFETY | PATROL_HEALTH_CAN_RX | PATROL_HEALTH_CANOPEN)
 
+/*
+ * Collision inputs are selected by MCU pin, not by the connector's IO_INx
+ * number. Both current A-BOX revisions route these two isolated inputs to the
+ * same MCU pins, so one firmware image can support both:
+ *
+ *   Front = PA6
+ *     June 2026 board: B9 / IO_IN6
+ *     Nov  2026 board: B10 / IO_IN3
+ *   Rear  = PA7
+ *     June 2026 board: B8 / IO_IN5
+ *     Nov  2026 board: B11 / IO_IN4
+ *
+ * The platform board-IO table is kept at the June mapping: IN5 = PA7 and
+ * IN6 = PA6. On the November board those enum names still read the same PA6/PA7
+ * MCU pins, although its connector labels call them IO_IN3/IO_IN4. Do not
+ * switch this code back to IN3/IN4: those channels are PC1/PC0 on the June
+ * board, and PC0/PC1 are unconnected on the November board.
+ */
+#define PATROL_COLLISION_FRONT_INPUT ABOX_BOARD_IO_IN6 /* PA6 on both board revisions. */
+#define PATROL_COLLISION_REAR_INPUT  ABOX_BOARD_IO_IN5 /* PA7 on both board revisions. */
+#define PATROL_COLLISION_INPUT_MASK \
+    ((uint8_t)((1U << PATROL_COLLISION_FRONT_INPUT) | (1U << PATROL_COLLISION_REAR_INPUT)))
+
 #define PATROL_SAFETY_STACK_WORDS 256U
 #define PATROL_CAN_REPLY_RETRY_MS 2U
 #define PATROL_CAN_REPLY_TIMEOUT_MS 500U
@@ -296,12 +319,21 @@ static void Patrol_SafetyControlTask(void *argument)
     for (;;)
     {
         VehiclePowerPort_Poll(HAL_GetTick());
-        /* B6/IN3/PC1 is front, B7/IN4/PC0 is rear. Only stable, valid optocoupler samples are used. */
+        /* Build logical contacts from the common PA6/PA7 pins. Only stable,
+         * valid optocoupler samples may establish or release collision state. */
         ABoxBoardIoInputs collision_inputs = {0};
-        uint8_t collision_valid = VehiclePowerPort_InputSnapshot(&collision_inputs) == ABOX_BOARD_IO_OK &&
-            (collision_inputs.valid_mask & 0x0cU) == 0x0cU;
-        RemoteService_CollisionInputs((uint8_t)((collision_inputs.stable_mask >> 2) & 3U),
-            collision_valid, HAL_GetTick());
+        uint8_t collision_contacts = 0U;
+        uint8_t collision_valid =
+            VehiclePowerPort_InputSnapshot(&collision_inputs) == ABOX_BOARD_IO_OK &&
+            (collision_inputs.valid_mask & PATROL_COLLISION_INPUT_MASK) ==
+                PATROL_COLLISION_INPUT_MASK;
+        if (collision_valid &&
+            (collision_inputs.stable_mask & (uint8_t)(1U << PATROL_COLLISION_FRONT_INPUT)))
+            collision_contacts |= CHASSIS_COLLISION_FRONT;
+        if (collision_valid &&
+            (collision_inputs.stable_mask & (uint8_t)(1U << PATROL_COLLISION_REAR_INPUT)))
+            collision_contacts |= CHASSIS_COLLISION_REAR;
+        RemoteService_CollisionInputs(collision_contacts, collision_valid, HAL_GetTick());
         taskENTER_CRITICAL();
         RemoteService_SafetyTick(HAL_GetTick());
         PatrolCanRemote_Tick(HAL_GetTick(),

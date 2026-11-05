@@ -1,0 +1,106 @@
+{
+  "product": "patrol_vehicle_chassis",
+  "version": "patrol-chassis-0.2.108",
+  "package_number": "0109",
+  "candidate": true,
+  "generated_at": "2026-11-05T16:16:59.959765+08:00",
+  "flashed": false,
+  "field_verified": false,
+  "collision_inputs": {
+    "front": {
+      "mcu_pin": "PA6",
+      "june_connector": "B9/IO_IN6",
+      "november_connector": "B10/IO_IN3"
+    },
+    "rear": {
+      "mcu_pin": "PA7",
+      "june_connector": "B8/IO_IN5",
+      "november_connector": "B11/IO_IN4"
+    },
+    "common": "B13/PGND",
+    "active_level": "high after optocoupler"
+  },
+  "artifacts": [
+    {
+      "name": "Patrol_Vehicle_Chassis_Full.bin",
+      "load_address": "0x08000000",
+      "bytes": 192252,
+      "sha256": "7b414ac36ff99fe418185a3e2e2863b0ad63525ff64f0493fe7cc3bf11078a9e",
+      "crc32": "79DC7ABE"
+    },
+    {
+      "name": "BootState_A.bin",
+      "load_address": "0x0803E800",
+      "bytes": 2048,
+      "sha256": "b9b056869667f4720eacaab9bcd9f6a574469b8b2a739ebe007bca37da9bea30",
+      "crc32": "EF0D8647"
+    },
+    {
+      "name": "BootState_B.bin",
+      "load_address": "0x0803F000",
+      "bytes": 2048,
+      "sha256": "d0ff1b294b5288d1ae1421eadf5b2d38a8752b76d472ff30bed9028e25b1c5b8",
+      "crc32": "3F55D17F"
+    }
+  ],
+  "app": {
+    "name": "artifacts/Patrol_Vehicle_Chassis_App.bin",
+    "load_address": "0x08008000",
+    "bytes": 159484,
+    "sha256": "2a582df73ba9218886205dd80caa6c51c36eb43958e67d85dad1aedaf652589c",
+    "crc32": "1344EC17"
+  },
+  "boot_sha256": "981409ef107d5f5c56a1a80fce107c0292e2c1165668c0279ba6158f24a61c63",
+  "active_car": 0,
+  "startup_motion_permit": false,
+  "preserve_ranges": [
+    "0x0803E000..0x0803E7FF",
+    "0x0803F800..0x0803FFFF"
+  ],
+  "source_sha256": {
+    "VERSION": "e104989cf1b2e65ff839819f15e3f0ebe6776f58afdaaaeece3aca5dcabaec89",
+    "app/Core/User/motion/include/chassis_control.h": "226991dbee93f2de49c1397e4afb53d074702890393fd99d33516eed08af7317",
+    "app/Core/User/system/src/patrol_rtos.c": "8f4b4468cee7d8de05e9db7b9bd7dde808f6f21d88a354b518c3a5bbe121492d",
+    "docs/CURRENT.md": "8093aab45b758a49784b4f749c30a4e552194b29ef145e7e4cf26f6a3ee9bda9",
+    "tests/test_patrol_scaffold.py": "f39bb1179a92aa1cb836e8aef19bde58bfd160304879358fbba60a55d2f37360"
+  },
+  "validation": {
+    "arm_build": true,
+    "bench_stack": true,
+    "can2_stack": true,
+    "frozen_boot": true,
+    "fixed_layout": true,
+    "boot_state_real_parser": true,
+    "arm_layout": [
+      28,
+      108,
+      24,
+      616,
+      48,
+      75
+    ],
+    "bss_end": "0x2000bc40",
+    "product_test_methods": 60,
+    "failure_records": 14,
+    "remaining_preexisting_failures": [
+      "test_identity_and_safe_defaults (test_patrol_scaffold.PatrolScaffoldTests.test_identity_and_safe_defaults)",
+      "test_document_links_and_archived_evidence_references (test_workspace_maintenance.WorkspaceMaintenanceTests.test_document_links_and_archived_evidence_references) (document='E:\\\\1_work\\\\ChassisCar\\\\abox-patrol-vehicle-chassis-firmware\\\\docs\\\\CURRENT.md', target='operations/evidence/0106/README.md')",
+      "test_document_links_and_archived_evidence_references (test_workspace_maintenance.WorkspaceMaintenanceTests.test_document_links_and_archived_evidence_references) (document='E:\\\\1_work\\\\ChassisCar\\\\abox-patrol-vehicle-chassis-firmware\\\\docs\\\\CURRENT.md', target='operations/evidence/0106/flash.manifest.json')",
+      "test_document_links_and_archived_evidence_references (test_workspace_maintenance.WorkspaceMaintenanceTests.test_document_links_and_archived_evidence_references) (document='E:\\\\1_work\\\\ChassisCar\\\\abox-patrol-vehicle-chassis-firmware\\\\docs\\\\CURRENT.md', target='operations/evidence/2026-10-27-drive-differential-flash-20261027-145020-117458/README.md')",
+      "test_document_links_and_archived_evidence_references (test_workspace_maintenance.WorkspaceMaintenanceTests.test_document_links_and_archived_evidence_references) (document='E:\\\\1_work\\\\ChassisCar\\\\abox-patrol-vehicle-chassis-firmware\\\\docs\\\\CURRENT.md', target='operations/evidence/2026-10-25-feedback-priority-flash-2026-10-25-172803-318591/index.json')",
+      "test_document_links_and_archived_evidence_references (test_workspace_maintenance.WorkspaceMaintenanceTests.test_document_links_and_archived_evidence_references) (document='E:\\\\1_work\\\\ChassisCar\\\\abox-patrol-vehicle-chassis-firmware\\\\docs\\\\CURRENT.md', target='operations/evidence/2026-10-25-encoder-chunk-reassembly-flash-2026-10-25-151438-155107/index.json')",
+      "test_document_links_and_archived_evidence_references (test_workspace_maintenance.WorkspaceMaintenanceTests.test_document_links_and_archived_evidence_references) (document='E:\\\\1_work\\\\ChassisCar\\\\abox-patrol-vehicle-chassis-firmware\\\\docs\\\\CURRENT.md', target='operations/evidence/2026-10-24-write-verify-60-80-200-flash-110236-693047/README.md')",
+      "test_document_links_and_archived_evidence_references (test_workspace_maintenance.WorkspaceMaintenanceTests.test_document_links_and_archived_evidence_references) (document='E:\\\\1_work\\\\ChassisCar\\\\abox-patrol-vehicle-chassis-firmware\\\\docs\\\\CURRENT.md', target='../WriteAckVerify_0_2_77_Flash/README.md')",
+      "test_document_links_and_archived_evidence_references (test_workspace_maintenance.WorkspaceMaintenanceTests.test_document_links_and_archived_evidence_references) (document='E:\\\\1_work\\\\ChassisCar\\\\abox-patrol-vehicle-chassis-firmware\\\\docs\\\\CURRENT.md', target='../WriteAckVerify_0_2_77_Flash/README.md')",
+      "test_document_links_and_archived_evidence_references (test_workspace_maintenance.WorkspaceMaintenanceTests.test_document_links_and_archived_evidence_references) (document='E:\\\\1_work\\\\ChassisCar\\\\abox-patrol-vehicle-chassis-firmware\\\\docs\\\\operations\\\\evidence\\\\README.md', target='0106/README.md')",
+      "test_document_links_and_archived_evidence_references (test_workspace_maintenance.WorkspaceMaintenanceTests.test_document_links_and_archived_evidence_references) (document='E:\\\\1_work\\\\ChassisCar\\\\abox-patrol-vehicle-chassis-firmware\\\\docs\\\\operations\\\\evidence\\\\README.md', target='0106/flash.manifest.json')",
+      "test_document_links_and_archived_evidence_references (test_workspace_maintenance.WorkspaceMaintenanceTests.test_document_links_and_archived_evidence_references) (document='E:\\\\1_work\\\\ChassisCar\\\\abox-patrol-vehicle-chassis-firmware\\\\docs\\\\operations\\\\evidence\\\\README.md', target='0106/index.json')",
+      "test_document_links_and_archived_evidence_references (test_workspace_maintenance.WorkspaceMaintenanceTests.test_document_links_and_archived_evidence_references) (document='E:\\\\1_work\\\\ChassisCar\\\\abox-patrol-vehicle-chassis-firmware\\\\docs\\\\operations\\\\evidence\\\\README.md', target='2026-10-25-feedback-priority-flash-2026-10-25-172803-318591/index.json')",
+      "test_document_links_and_archived_evidence_references (test_workspace_maintenance.WorkspaceMaintenanceTests.test_document_links_and_archived_evidence_references) (document='E:\\\\1_work\\\\ChassisCar\\\\abox-patrol-vehicle-chassis-firmware\\\\docs\\\\operations\\\\evidence\\\\README.md', target='2026-10-25-encoder-chunk-reassembly-flash-2026-10-25-151438-155107/index.json')"
+    ],
+    "new_failures": [],
+    "formal_dist_updated": false
+  },
+  "git_commit": "a9065989dbde910c19e85c8bff148f509703fce3",
+  "git_dirty": true
+}
