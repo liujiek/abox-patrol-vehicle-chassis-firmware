@@ -25,6 +25,7 @@ void RemoteService_SafetyFault(ChassisStopReason reason);
 void RemoteService_CompleteFaultStop(void);
 // 初始化共享远控仲裁及请求缓存。根据 Config V5 填入标定有效性，保留内部行走禁用位并清空会话和重放记录；不会自动使能。
 void RemoteService_Init(void);
+void RemoteService_ResetMotion(void);
 // 在远控任务上下文中推进安全检查。未初始化时返回，实验保持状态受编译开关限制；正常路径持临界区调用安全周期处理。
 void RemoteService_Task(void);
 // 按指定单调时间推进控制层安全与租约状态。通过可嵌套临界区串行化控制状态，调用统一底盘 Tick 处理门禁、租约和换向确认。
@@ -47,6 +48,8 @@ uint8_t RemoteService_ApplyLocal(const char* action, const char* session_id,
     uint32_t seq, uint32_t lease_ms, int16_t rpm, int32_t steering_mdeg, uint32_t now_ms);
 // 解析并执行公共 MQTT 底盘控制请求。核验身份、规范化摘要、重放、可信时钟和有效期后仲裁；有效 stop 和下电优先撤目标，响应只表明处理结果而非物理执行完成。
 uint8_t RemoteService_HandleControl(const char* payload, uint16_t length, char* response, uint16_t size);
+uint8_t RemoteService_HasCachedRequest(const char *request_id);
+int RemoteService_PowerOnPrepared(uint32_t stop_generation, uint8_t *power_on);
 // 返回共享底盘控制上下文的只读视图。指针指向模块静态存储，会被其他任务更新；跨字段一致性读取需遵守临界区约定，不得保存为独立历史快照。
 const ChassisControl* RemoteService_State(void);
 

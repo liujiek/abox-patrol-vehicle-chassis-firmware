@@ -5,9 +5,27 @@ import importlib.util
 import re
 import struct
 import unittest
+import os
 from pathlib import Path
+import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+
+def product_protocol():
+    path = "docs/protocols/A-BOX巡防车底盘业务协议-V4.0.md"
+    checkout = Path(os.environ.get("ABOX_PROTOCOL_REPO", ROOT.parent / "ABox_MQTT_Contracts"))
+    ref = os.environ.get("ABOX_PROTOCOL_REF", "v4-2026.11.18.1")
+    try:
+        return subprocess.check_output(
+            ["git", "-C", str(checkout), "show", f"{ref}:{path}"], stderr=subprocess.PIPE,
+        ).decode("utf-8")
+    except subprocess.CalledProcessError as exc:
+        raise RuntimeError(
+            f"Cannot read {path} at {ref} from {checkout}. "
+            "Clone abox-mqtt-contracts or set ABOX_PROTOCOL_REPO to its checkout."
+        ) from exc
 
 
 def motion_sources():
@@ -20,14 +38,15 @@ def cloud_sources():
 
 
 class PatrolScaffoldTests(unittest.TestCase):
-    def test_uart5_contract_matches_hal_without_changing_hardware(self):
+    def test_uart_configuration_is_shared_by_both_boards(self):
         config = (ROOT / "platform_config/abox_product_config.h").read_text(encoding="utf-8")
-        usart = (ROOT / "app/Core/Src/usart.c").read_text(encoding="utf-8")
-        declared = re.search(r"0x08008000U,\s*0x0803F800U,\s*0x800U,\s*\d+U,\s*\d+U,\s*(\d+)U", config)
-        actual = re.search(r"void MX_UART5_Init\(void\).*?huart5\.Init\.BaudRate\s*=\s*(\d+);", usart, re.S)
-        self.assertIsNotNone(declared)
-        self.assertIsNotNone(actual)
-        self.assertEqual(int(declared.group(1)), int(actual.group(1)))
+        stm = (ROOT / "app/Core/Src/main.c").read_text(encoding="utf-8")
+        gd = (ROOT / "app/Core/User/board/src/patrol_gd32_port.c").read_text(encoding="utf-8")
+        self.assertIn("#define ABOX_PRODUCT_BUS_UART_BAUD 19200U", config)
+        self.assertIn("#define ABOX_PRODUCT_MODEM_UART_BAUD 115200U", config)
+        for source in (stm, gd):
+            self.assertIn("ABOX_PRODUCT_BUS_UART_BAUD", source)
+            self.assertIn("ABOX_PRODUCT_MODEM_UART_BAUD", source)
 
     def test_identity_and_safe_defaults(self):
         cmake = (ROOT / "app/CMakeLists.txt").read_text(encoding="utf-8")
@@ -43,26 +62,47 @@ class PatrolScaffoldTests(unittest.TestCase):
         self.assertIn('#define PATROL_CONFIG_DEFAULT_MQTT_PASS ""', device_config)
         self.assertIn('#define PATROL_CONFIG_DEFAULT_MQTT_HOST ""', device_config)
         self.assertNotIn("contactor_feedback", rtos)
-        self.assertIn("HAL_CAN_AddTxMessage", rtos)
+        self.assertIn("ABoxCanEvents_Send", rtos)
         self.assertIn("request.data[0] == 0x40U", rtos)
-        self.assertNotIn("PatrolCanopen_SdoWrite", rtos)
+        # Runtime hot-reset recovery may request shutdown; its output and
+        # build/mailbox gates are exercised by test_hot_reset_recovery.
+        for name in ("system/src/patrol_rtos.c", "motion/src/center_calibration.c"):
+            self.assertNotIn("PatrolCanopen_SdoWrite",
+                             (ROOT / "app/Core/User" / name).read_text(encoding="utf-8"))
 
-    def test_collision_inputs_use_common_pa6_pa7_mcu_pins(self):
+    def test_collision_inputs_use_common_b8_b9_terminals(self):
         board_io = (ROOT / "platform/targets/stm32f105_ec800_v1/board_io_stm32f105.c").read_text(
             encoding="utf-8")
         rtos = (ROOT / "app/Core/User/system/src/patrol_rtos.c").read_text(encoding="utf-8")
-        inputs = re.search(r"static const BoardPin inputs\[[^\]]+\] = \{(.*?)\};", board_io, re.S)
-        self.assertIsNotNone(inputs)
-        pins = re.findall(r"\{(GPIO[A-Z]), GPIO_PIN_(\d+)\}", inputs.group(1))
-        self.assertEqual(pins, [
+        tables = re.findall(r"static const BoardPin inputs\[[^\]]*\] = \{(.*?)\};", board_io, re.S)
+        self.assertEqual(len(tables), 2)
+        v1 = re.findall(r"\{(GPIO[A-Z]), GPIO_PIN_(\d+)\}", tables[0])
+        self.assertIn("ABOX_V2_INPUT_PINS", tables[1])
+        v2_pins = (ROOT / "platform/hardware/boards/abox_v2/include/abox_v2_pins.h").read_text(
+            encoding="utf-8")
+        v2 = re.findall(r"\{(GPIO[A-Z]), GPIO_PIN_(\d+)\}", v2_pins)
+        self.assertEqual(v1, [("GPIOA", "4"), ("GPIOA", "5"), ("GPIOA", "6"), ("GPIOA", "7")])
+        self.assertEqual(v2, [
             ("GPIOC", "3"), ("GPIOC", "2"), ("GPIOC", "1"), ("GPIOC", "0"),
             ("GPIOA", "7"), ("GPIOA", "6"), ("GPIOA", "5"), ("GPIOA", "4"),
         ])
-        # Both board revisions route collision front/rear to PA6/PA7. Keep the
-        # June enum names because the platform IO table remains June-compatible;
-        # switching to IN3/IN4 would select PC1/PC0 and fail on the November board.
-        self.assertIn("#define PATROL_COLLISION_FRONT_INPUT ABOX_BOARD_IO_IN6", rtos)
-        self.assertIn("#define PATROL_COLLISION_REAR_INPUT  ABOX_BOARD_IO_IN5", rtos)
+        # The input enums are zero-based indices into each compiled table.
+        self.assertIn("#define FIRST_INPUT_TERMINAL ABOX_BOARD_TERMINAL_B8", board_io)
+        self.assertIn("#define FIRST_INPUT_TERMINAL ABOX_BOARD_TERMINAL_B4", board_io)
+        selection = re.search(
+            r"#if ABOX_BOARD_VERSION == ABOX_BOARD_VERSION_V1\s*"
+            r"#define PATROL_COLLISION_FRONT_INPUT ABOX_BOARD_IO_IN(\d)[^\n]*\n"
+            r"#define PATROL_COLLISION_REAR_INPUT\s+ABOX_BOARD_IO_IN(\d)[^\n]*\n"
+            r"#else\s*"
+            r"#define PATROL_COLLISION_FRONT_INPUT ABOX_BOARD_IO_IN(\d)[^\n]*\n"
+            r"#define PATROL_COLLISION_REAR_INPUT\s+ABOX_BOARD_IO_IN(\d)[^\n]*\n",
+            rtos)
+        self.assertIsNotNone(selection)
+        v1_front, v1_rear, v2_front, v2_rear = (int(n) - 1 for n in selection.groups())
+        self.assertEqual((8 + v1_front, 8 + v1_rear), (8, 9))
+        self.assertEqual((4 + v2_front, 4 + v2_rear), (8, 9))
+        self.assertEqual((v1[v1_front], v1[v1_rear]), (("GPIOA", "4"), ("GPIOA", "5")))
+        self.assertEqual((v2[v2_front], v2[v2_rear]), (("GPIOA", "7"), ("GPIOA", "6")))
 
     def test_product_version_has_one_external_default_and_optional_script_override(self):
         version = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
@@ -91,7 +131,7 @@ class PatrolScaffoldTests(unittest.TestCase):
         self.assertIn("VehiclePowerOutput_Init(write_power_output)", port)
 
     def test_public_profile_references_v4_and_documents_business_limits(self):
-        mqtt = (ROOT / "docs/protocols/A-BOX巡防车底盘业务协议-V4.0.md").read_text(encoding="utf-8")
+        mqtt = product_protocol()
         canopen = (ROOT / "docs/operations/CANopen执行约束.md").read_text(encoding="utf-8")
         self.assertIn("A-BOX 设备公共 MQTT 协议 V4", mqtt)
         self.assertNotIn("/zxwl/abox/{deviceId}", mqtt)
@@ -118,8 +158,12 @@ class PatrolScaffoldTests(unittest.TestCase):
         product_modules = (ROOT / "app/Core/User/modules.cmake").read_text(encoding="utf-8")
         self.assertIn("AT+QMTSUB=%u,%u", transport)
         self.assertIn("mqtt_core_adapter.c", product_modules)
-        self.assertIn('\\\"transportDiagnostics\\\"', cloud)
-        self.assertIn('\\\"ecDmaOverflows\\\"', cloud)
+        # Optional diagnostics keep their schema even when the public encoder omits them.
+        mqtt = product_protocol()
+        for field, kind in (("transportDiagnostics", "Object"), ("lastFault", "Array&lt;Integer&gt;")):
+            self.assertRegex(mqtt, rf"\|\s*`payload\.{field}`\s*\|\s*{kind}\s*\|\s*可选")
+        self.assertIn('`payload.transportDiagnostics.ecDmaOverflows`', mqtt)
+        self.assertIn('`0..4294967295`', mqtt)
         self.assertNotIn('\\\"encoderTimeouts\\\":%lu}}}', cloud)
 
     def test_archive_hashes(self):

@@ -2,10 +2,11 @@
   "stack_bytes": 4096,
   "reserve_bytes": 1024,
   "chains": {
+    "maintenance_commit_flash": ["Patrol_RemoteTask", "CloudService_Task", "ABoxAppService_Poll", "app_before_cloud", "MqttTrialManager_Poll", "ABoxMaintenanceService_Commit", "ABoxConfigStore_Commit", "write_config_snapshot", "PatrolConfig_Save", "OTA_Info_SaveRemoteConfig", "ota_info_write_raw", "ota_info_write_raw_unlocked", "flash_program_words", "ABox_PortFlashWrite", "flash_write", "ABoxFlash_Program", "ABoxFlashHw_Program", "HAL_FLASH_Program"],
     "public_motion_digest": [
       "Patrol_RemoteTask", "CloudService_Task", "ABoxAppService_Poll", "app_cloud",
       "ABoxMqttEc800Bridge_Poll", "ABoxMqttEc800_Poll", "ABoxMqttEc800Rx_Poll",
-      "message", "on_message", "CloudCommands_OnMessage", "handle_public_control",
+      "message", "on_message", "CloudCommands_OnMessage", "CloudCommands_HandlePublicControl",
       "RemoteService_HandleControl", "ChassisCloud_RequestDigest", "ABoxMqttDigest_RequestStream",
       "ABoxMqttDigest_WriteRequest", "motion_params", "ABoxMqttDigest_WriteMilli",
       "ABoxMqttDigest_WriteInteger", "hash", "ABoxSha256_Update", "transform"
@@ -13,7 +14,7 @@
     "public_power_replay_digest": [
       "Patrol_RemoteTask", "CloudService_Task", "ABoxAppService_Poll", "app_cloud",
       "ABoxMqttEc800Bridge_Poll", "ABoxMqttEc800_Poll", "ABoxMqttEc800Rx_Poll",
-      "message", "on_message", "CloudCommands_OnMessage", "handle_public_control",
+      "message", "on_message", "CloudCommands_OnMessage", "CloudCommands_HandlePublicControl",
       "RemoteService_HandleControl", "ABoxMqttDigest_NullRequest", "ABoxMqttDigest_RequestStream",
       "ABoxMqttDigest_WriteRequest", "null_params", "hash", "ABoxSha256_Update", "transform"
     ],
@@ -82,17 +83,32 @@
       "ABoxMqttEc800_Publish"
     ],
     "public_control_fault_stop": [
-      "Patrol_RemoteTask", "CloudService_Task", "ABoxAppService_Poll", "app_cloud",
-      "ABoxMqttEc800Bridge_Poll", "ABoxMqttEc800_Poll", "ABoxMqttEc800Rx_Poll",
-      "message", "on_message", "CloudCommands_OnMessage", "handle_public_control",
-      "RemoteService_HandleControl", "ChassisControl_Apply", "force_stop",
-      "ChassisControl_RequestFault", "PatrolRuntime_RequestFaultStop", "dispatch_fault_stop",
-      "PatrolRuntimePort_SendCan", "HAL_CAN_AddTxMessage"
+      "Patrol_RemoteTask",
+      "CloudService_Task",
+      "ABoxAppService_Poll",
+      "app_cloud",
+      "ABoxMqttEc800Bridge_Poll",
+      "ABoxMqttEc800_Poll",
+      "ABoxMqttEc800Rx_Poll",
+      "message",
+      "on_message",
+      "CloudCommands_OnMessage",
+      "CloudCommands_HandlePublicControl",
+      "RemoteService_HandleControl",
+      "ChassisControl_Apply",
+      "force_stop",
+      "ChassisControl_RequestFault",
+      "PatrolRuntime_RequestFaultStop",
+      "dispatch_fault_stop",
+      "PatrolRuntimePort_SendCan",
+      "ABoxCanEvents_Send",
+      "consume",
+      "patrol_can_complete"
     ],
     "public_control_fault_capture": [
       "Patrol_RemoteTask", "CloudService_Task", "ABoxAppService_Poll", "app_cloud",
       "ABoxMqttEc800Bridge_Poll", "ABoxMqttEc800_Poll", "ABoxMqttEc800Rx_Poll",
-      "message", "on_message", "CloudCommands_OnMessage", "handle_public_control",
+      "message", "on_message", "CloudCommands_OnMessage", "CloudCommands_HandlePublicControl",
       "RemoteService_HandleControl", "ChassisControl_Apply", "force_stop",
       "ChassisControl_RequestFault", "PatrolRuntime_RequestFaultStop", "PatrolRuntime_CaptureFault"
     ],
@@ -105,10 +121,38 @@
     "modem_reset_runtime": [
       "Patrol_RemoteTask", "CloudService_Task", "ABoxAppService_Poll", "ABoxEc800At_OnModemReset", "ABoxMqttRuntime_OnModemReset", "start", "changed", "AppLog_Printf"
     ],
-    "uart_rx_retry": ["Patrol_RemoteTask", "CloudService_Task", "ABoxAppService_Poll", "app_restart_rx", "HAL_UARTEx_ReceiveToIdle_DMA", "UART_Start_Receive_DMA", "HAL_DMA_Start_IT"],
+    "uart_rx_retry": ["Patrol_RemoteTask", "CloudService_Task", "ABoxAppService_Poll", "app_restart_rx", "ABoxUart_StartRx", "ABoxDmaResource_Claim", "ABoxCritical_Enter"],
+    "uart_rx_abort": ["Patrol_RemoteTask", "CloudService_Task", "ABoxAppService_Poll", "app_restart_rx", "ABoxUart_AbortRx", "stop_rx", "ABoxDmaResource_Release", "ABoxCritical_Enter"],
     "uart_rx_failure_log": ["Patrol_RemoteTask", "CloudService_Task", "ABoxAppService_Poll", "app_restart_rx", "AppLog_Printf"],
     "uart_tx_termination": ["Patrol_RemoteTask", "CloudService_Task", "ABoxAppService_Poll", "ABoxEc800At_Task", "terminate_all", "command_done", "download_fail", "log_failure", "log_message", "adapter_log", "AppLog_Printf"],
     "enrollment_payload_termination": ["Patrol_RemoteTask", "CloudService_Task", "ABoxAppService_Poll", "ABoxEc800Rx_Drain", "ABoxEc800At_Feed", "emit_line", "on_event", "ABoxEc800At_SendPayload", "terminate_all", "command_done", "stop_http", "finish", "http_done", "ABoxEnrollment_OnHttp"],
-    "ota_payload_termination": ["Patrol_RemoteTask", "CloudService_Task", "ABoxAppService_Poll", "ABoxBootV2App_Task", "send_payload", "ABoxEc800At_SendPayload", "terminate_all", "command_done", "download_fail", "log_failure", "log_message", "adapter_log", "AppLog_Printf"]
+    "ota_payload_termination": ["Patrol_RemoteTask", "CloudService_Task", "ABoxAppService_Poll", "ABoxBootV2App_Task", "send_payload", "ABoxEc800At_SendPayload", "terminate_all", "command_done", "download_fail", "log_failure", "log_message", "adapter_log", "AppLog_Printf"],
+    "power_ledger_parse": [
+      "Patrol_RemoteTask", "CloudService_Task", "ABoxAppService_Poll", "app_transport", "MQTT_Core_Task", "ABoxMqttEc800Bridge_Poll", "ABoxMqttEc800_Poll", "ABoxMqttEc800Rx_Poll", "message", "on_message", "CloudCommands_OnMessage", "CloudCommands_HandlePublicControl", "PatrolPowerLedger_Intercept", "ChassisCloud_Parse", "ChassisCloud_DecodeRequest", "ABoxMqttRequest_Decode", "ABoxMqttDigest_ParseProfile", "cJSON_ParseWithLengthOpts", "parse_value", "parse_value", "parse_value", "parse_value", "parse_value", "parse_value", "parse_value", "parse_value", "parse_value", "parse_value", "parse_value", "parse_value", "parse_value", "parse_value", "parse_value", "parse_value", "parse_value"
+    ],
+    "public_envelope_number_depth": [
+      "Patrol_RemoteTask", "CloudService_Task", "ABoxAppService_Poll", "app_transport", "MQTT_Core_Task", "ABoxMqttEc800Bridge_Poll", "ABoxMqttEc800_Poll", "ABoxMqttEc800Rx_Poll", "message", "on_message", "CloudCommands_OnMessage", "CloudCommands_HandlePublicControl", "PatrolPowerLedger_Intercept", "RemoteService_HandleControl", "ChassisCloud_Parse", "ChassisCloud_DecodeRequest", "ABoxMqttRequest_Decode", "ABoxMqttDigest_ParseProfile", "validate_numbers", "validate_numbers", "validate_numbers", "validate_numbers", "validate_numbers", "validate_numbers", "validate_numbers", "validate_numbers", "validate_numbers", "validate_numbers", "validate_numbers", "validate_numbers", "validate_numbers", "validate_numbers", "validate_numbers", "validate_numbers", "validate_numbers"
+    ],
+    "public_envelope_canonical_depth": [
+      "Patrol_RemoteTask", "CloudService_Task", "ABoxAppService_Poll", "app_transport", "MQTT_Core_Task", "ABoxMqttEc800Bridge_Poll", "ABoxMqttEc800_Poll", "ABoxMqttEc800Rx_Poll", "message", "on_message", "CloudCommands_OnMessage", "CloudCommands_HandlePublicControl", "PatrolPowerLedger_Intercept", "RemoteService_HandleControl", "ChassisCloud_Parse", "ChassisCloud_DecodeRequest", "ABoxMqttRequest_Decode", "ABoxMqttDigest_ParseProfile", "canonical", "canonical", "canonical", "canonical", "canonical", "canonical", "canonical", "canonical", "canonical", "canonical", "canonical", "canonical", "canonical", "canonical", "canonical", "canonical", "canonical"
+    ],
+    "public_envelope_json_depth": [
+      "Patrol_RemoteTask", "CloudService_Task", "ABoxAppService_Poll", "app_transport", "MQTT_Core_Task", "ABoxMqttEc800Bridge_Poll", "ABoxMqttEc800_Poll", "ABoxMqttEc800Rx_Poll", "message", "on_message", "CloudCommands_OnMessage", "CloudCommands_HandlePublicControl", "PatrolPowerLedger_Intercept", "RemoteService_HandleControl", "ChassisCloud_Parse", "ChassisCloud_DecodeRequest", "ABoxMqttRequest_Decode", "ABoxMqttDigest_ParseProfile", "cJSON_ParseWithLengthOpts", "parse_value", "parse_value", "parse_value", "parse_value", "parse_value", "parse_value", "parse_value", "parse_value", "parse_value", "parse_value", "parse_value", "parse_value", "parse_value", "parse_value", "parse_value", "parse_value", "parse_value"
+    ],
+    "power_ledger_stop_conflict": [
+      "Patrol_RemoteTask", "CloudService_Task", "ABoxAppService_Poll", "app_transport", "MQTT_Core_Task", "ABoxMqttEc800Bridge_Poll", "ABoxMqttEc800_Poll", "ABoxMqttEc800Rx_Poll", "message", "on_message", "CloudCommands_OnMessage", "CloudCommands_HandlePublicControl", "PatrolPowerLedger_Intercept", "RemoteService_HandleControl", "ChassisCloud_RequestDigest", "ABoxMqttDigest_RequestStream", "ABoxMqttDigest_WriteRequest", "motion_params", "ABoxMqttDigest_WriteMilli", "ABoxMqttDigest_WriteInteger", "hash", "ABoxSha256_Update", "transform"
+    ],
+    "power_ledger_marker_recovery": [
+      "Patrol_RemoteTask", "CloudService_Task", "ABoxAppService_Poll", "app_after_at", "PatrolPowerLedger_Poll", "PatrolPowerLedgerFsm_Poll", "ABoxUfsJournal_Poll", "mark", "marker_write", "OTA_Info_MarkPowerLedgerInitialized", "recovery_restore_if_needed", "flash_program_words"
+    ],
+    "power_ledger_file_transfer": [
+      "Patrol_RemoteTask", "CloudService_Task", "ABoxAppService_Poll", "app_after_at", "PatrolPowerLedger_Poll", "PatrolPowerLedgerFsm_Poll", "ABoxUfsJournal_Poll", "ABoxEc800Ufs_Poll", "poll", "ABoxEc800UfsAt_Poll"
+    ],
+    "power_ledger_dispatch": [
+      "Patrol_RemoteTask", "CloudService_Task", "ABoxAppService_Poll", "app_after_at", "PatrolPowerLedger_Poll", "PatrolPowerLedgerFsm_Poll", "act_on", "RemoteService_PowerOnPrepared", "VehiclePowerOutput_Set"
+    ],
+    "power_ledger_admission": [
+      "Patrol_RemoteTask", "CloudService_Task", "ABoxAppService_Poll", "app_transport", "MQTT_Core_Task", "ABoxMqttEc800Bridge_Poll", "ABoxMqttEc800_Poll", "ABoxMqttEc800Rx_Poll", "message", "on_message", "CloudCommands_OnMessage", "CloudCommands_HandlePublicControl", "PatrolPowerLedger_Intercept", "PatrolPowerLedgerFsm_Request", "admit", "ota_file_idle", "PatrolEnrollment_TransportBusy", "ABoxEc800At_HasPending"
+    ]
   }
 }

@@ -1,6 +1,10 @@
 # Evidence 索引
 
+- 2026-10-29：同事运动分支与公共 TLS main 合并，0.2.106 主机/构建验证及正式打包；未刷写、未 OTA、未实车验收。见[集成发布索引](2026-10-29-main-merge/index.json)。
+
 本目录保存原始、不可改写的验证材料。本索引只提供导航；当前状态先看 [CURRENT](../../CURRENT.md)，当前操作步骤看 `docs/operations/`。
+
+历史证据中的 `can2_center_calibration/` 路径保留原样；工具现位于 [tools/can2_center_calibration](../../../tools/can2_center_calibration/README.md)。
 
 ## MQTT
 
@@ -17,7 +21,7 @@
 
 - 2026-11-02：标定后追加 status 截图保存中位 `-83815`、编码器 `0`、标定有效、无故障锁存；物理完整断电过程未在截图中独立确认，见 [index](2026-11-02-0106-calibration-readback-184417-621492/index.json) / [analysis](2026-11-02-0106-calibration-readback-184417-621492/analysis.json)。
 - 2026-11-02：操作者报告已安装数字包 `0106`，CAN2 中位标定输出 `COMPLETE / calibrated=true`，保存中位 `-83815`、读回差值 `0`、编码器 `0`。原始截图见 [index](2026-11-02-0106-calibration-complete-184220-770994/index.json) / [analysis](2026-11-02-0106-calibration-complete-184220-770994/analysis.json)；完整断电保持待验收，本次未独立复读固件哈希。
-- 2026-11-02：数字编号 [0106](0106/README.md) 为 `0.2.106` 上电坐标与离线中位标定修复候选。相关主机回归、ARM 构建、栈、镜像布局及真实 Boot State V3 校验通过；全量仍有 9 条与基线一致的既有失败，未更新正式 dist，未烧录或现场验收。文件地址及哈希见 [manifest](0106/flash.manifest.json)，验证与源码快照见 [index](0106/index.json)。
+- 2026-11-02：数字编号 [0106](../../../temp-version2/README.md) 为 `0.2.106` 上电坐标与离线中位标定修复候选。相关主机回归、ARM 构建、栈、镜像布局及真实 Boot State V3 校验通过；全量仍有 9 条与基线一致的既有失败，未更新正式 dist，未烧录或现场验收。文件地址及哈希见 [manifest](../../../temp-version2/flash.manifest.json)，验证与源码快照见 [index](../../../temp-version2/index.json)。
 - 2026-11-02：操作者执行离线 `current` 后在 `START` 前再次锁存 `ENCODER_RANGE`；只读 SWD 确认运行坐标未就绪时的保存中位换算路径、T12 A 已关闭且标定尚未开始，见 [index](2026-11-02-can2-calibration-start-range-175350/index.json) / [analysis](2026-11-02-can2-calibration-start-range-175350/analysis.json)。
 - 2026-11-02：当前 A-BOX 运行镜像与 `0.2.105` 候选及 ELF 一致；只读 SWD 两段观察确认 CAN2/T12 持续收帧并执行接管处理，但 `ENCODER_RANGE` 故障锁存阻断使能。首故障指向上电运行坐标尚未建立时的范围判断；未复位或运动重现，见 [index](2026-11-02-can2-t12-jlink-passive-173537/index.json) / [analysis](2026-11-02-can2-t12-jlink-passive-173537/analysis.json)。
 - 2026-10-27：`0.2.102` 将转向目标改为单槽最新目标提交：`0x607A`后完成本轮`0x3F/0x2F`再处理新目标，删除触发前回退覆盖，并限制两次触发起始间隔至少`100 ms`。候选与 Full/App/State A/B 烧录包见 [index](2026-10-27-target-commit-flash-20261027-112403-819758/index.json)；尚未烧录和实车验证。
@@ -27,8 +31,8 @@
 - 2026-09-15：0.2.31 转向速度与自适应验证，见 [index](2026-09-15-031-steering-speed/index.md)。
 - 2026-09-27：wyse3040 被动 CAN 抓包与两次上电故障复现，见 [index](2026-09-27-wyse-can-powerup/index.json)。
 - 2026-09-28：Bus-Off 恢复候选单车 OTA 与零速上电复验，见 [index](2026-09-28-busoff-recovery/index.json)。
-- 2026-10-25：`0.2.91` 在关键反馈接近 250 ms 时效前预留 SDO 优先级，并在单次反馈过期时先执行有界受控停车；候选构建、相关主机回归和烧录包校验通过，见 [index](2026-10-25-feedback-priority-flash-2026-10-25-172803-318591/index.json)；尚未烧录和实车验证。
-- 2026-10-25：`0.2.90` 兼容绝对编码器请求回显与位置响应被 UART IDLE 分为两个数据块的情况，拼接最多两个分块后重新同步有效 Modbus 响应；编码器主机回归和 ARM Release 通过，见 [index](2026-10-25-encoder-chunk-reassembly-flash-2026-10-25-151438-155107/index.json)；尚未烧录和实车验证。
+- 2026-10-25：`0.2.91` 在关键反馈接近 250 ms 时效前预留 SDO 优先级，并在单次反馈过期时先执行有界受控停车；候选构建、相关主机回归和烧录包校验通过，原始索引未包含在此仓库；尚未烧录和实车验证。
+- 2026-10-25：`0.2.90` 兼容绝对编码器请求回显与位置响应被 UART IDLE 分为两个数据块的情况，拼接最多两个分块后重新同步有效 Modbus 响应；编码器主机回归和 ARM Release 通过，原始索引未包含在此仓库；尚未烧录和实车验证。
 - 2026-10-25：`0.2.89` 将绝对编码器接收缓冲区扩大到 32 字节，并在请求回显或无效前缀后重新同步有效 Modbus 响应；编码器主机回归和 ARM Release 通过，见 [index](2026-10-25-encoder-echo-resync-flash-2026-10-25-144921-677136/index.json)；尚未烧录和实车验证。
 - 2026-10-24：`0.2.88` 将 CAN2 三帧应答改为逐帧有界重试，修复新板只返回 `0x531/0x521` 而丢失 `0x532/0x533/0x522/0x523` 的问题；ARM Release、CAN2 栈、协议主机回归和镜像布局检查通过，见 [index](2026-10-24-can2-multiframe-reply-fix-2026-10-24-175251-657970/index.json)；尚未烧录和实车验证。
 - 2026-10-24：`0.2.86` CAN2 本地中位标定候选、协议/脚本主机验证及 Full/State 烧录包，见 [index](2026-10-24-can2-center-calibration-2026-10-24-141359-455116/index.json)；尚未烧录和现场标定。
@@ -50,7 +54,8 @@
 - 旧 `out/` 现场材料：[raw archive index](raw/2026-09-09-out.index.json)；压缩包正文保持不变。
 
 新增 evidence 时优先给目录增加 `index.json`、`index.md` 或 README，并在本页增加一行；不得为导航目的改写原始日志、既有哈希或冻结证据正文。
-# 2026-11-04/05 前后防撞候选
+
+## 2026-11-04/05 前后防撞历史候选
 
 - 数字包 [0107](0107/README.md)：前 B6/PC1、后 B7/PC0，高有效；保持使能停车、顺序 1 秒屏蔽及双摇杆回中超过 1 秒恢复、按当前触点方向限行。源码、ARM 构建、主机回归、栈及分区校验见[不可变清单](0107/index.json)，未烧录或实车验收。
 - 2026-11-05 数字包 [0109](0109/README.md)：`0.2.108` 改用两版共有的前 PA6、后 PA7；6 月版接 B9/B8，11 月版接 B10/B11，公共端 B13/PGND。App、Full、BootState A/B 及地址见[烧录清单](0109/flash.manifest.json)，源码与验证日志见[不可变索引](0109/index.json)；未烧录或实车验收。

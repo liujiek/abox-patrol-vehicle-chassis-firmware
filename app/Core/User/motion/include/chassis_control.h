@@ -8,9 +8,8 @@
 #define CHASSIS_MAX_LEASE_MS 1000U
 #define CHASSIS_FEEDBACK_TIMEOUT_MS 250U
 #define CHASSIS_STEERING_PAIR_SKEW_MS 30U
-/* Logical contact bits. The board layer maps PA6 to front and PA7 to rear;
- * that mapping is shared by both A-BOX revisions and is independent of the
- * connector's IO_INx name. Optocoupler output high means pressed. */
+/* Logical contact bits. The board layer maps B8 to front and B9 to rear
+ * according to the compiled board version. Optocoupler high means pressed. */
 #define CHASSIS_COLLISION_FRONT 1U
 #define CHASSIS_COLLISION_REAR 2U
 #define CHASSIS_COLLISION_VALID 4U

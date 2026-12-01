@@ -58,7 +58,13 @@ ChassisStopReason ChassisControl_RuntimeSafetyReason(const ChassisControl* c, ui
 { (void)now; return c->fault_latched ? CHASSIS_STOP_EXECUTION_FAULT : CHASSIS_STOP_NONE; }
 #endif
 uint8_t VehiclePowerOutput_IsOn(void) { return mock_power; }
-uint8_t VehiclePowerOutput_Set(uint8_t on) { mock_power = on; return 1; }
+static uint32_t mock_stop_generation;
+uint32_t VehiclePowerOutput_StopGeneration(void) { return mock_stop_generation; }
+void VehiclePowerOutput_CancelPendingOn(void) { ++mock_stop_generation; }
+uint8_t VehiclePowerOutput_Set(uint8_t on) { if (!on) VehiclePowerOutput_CancelPendingOn(); mock_power = on; return 1; }
+#ifdef FAULT_STOP_REAL_REMOTE
+uint8_t OtaService_IsBusy(void) { return mock_ota; }
+#endif
 uint8_t PatrolRuntimePort_CanBusOff(void) { return mock_bus_off; }
 uint8_t PatrolRuntimePort_CanBusOffActive(void) { return mock_bus_off; }
 void PatrolRtos_ObserveCanRecovery(uint32_t sample_ms, uint8_t healthy)
@@ -81,7 +87,7 @@ uint8_t PatrolDiagnostics_TakeSdoReadUrgent(PatrolDiagnostics* d, uint32_t now,
                                             PatrolCanFrame* f, uint8_t allow_retry)
 { (void)d; (void)now; (void)f; (void)allow_retry; return 0; }
 void PatrolDiagnostics_OnSdoTxError(PatrolDiagnostics* d, uint32_t now) { (void)d; (void)now; }
-void PatrolDiagnostics_OnEncoderConfig(PatrolDiagnostics* d, const uint16_t* r, uint32_t now)
+void PatrolDiagnostics_OnEncoderConfig(PatrolDiagnostics* d, const uint16_t r[3], uint32_t now)
 { (void)d; (void)r; (void)now; }
 void PatrolDiagnostics_OnEncoderCount(PatrolDiagnostics* d, uint32_t c, uint32_t now)
 { (void)d; (void)c; (void)now; }
@@ -133,4 +139,5 @@ uint8_t OTA_Info_SaveMotionFault(const MotionFaultRecord* r) { (void)r; return 1
 
 #ifndef FAULT_STOP_REAL_REMOTE
 void RemoteService_Init(void) { memset(&mock_control,0,sizeof(mock_control)); mock_permit=0; }
+void RemoteService_ResetMotion(void) { RemoteService_Init(); }
 #endif

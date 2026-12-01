@@ -33,6 +33,7 @@ uint64_t ABoxMqttV4_IdempotencyProtectUntil(uint64_t e UNUSED)
 
 static uint32_t now;
 static uint8_t center_active, ota, reset_allowed;
+uint8_t OtaService_IsBusy(void) { return ota; }
 static uint8_t maintenance_busy;
 uint8_t PatrolRuntime_MaintenanceReady(void) { return !maintenance_busy; }
 static uint8_t cal_phase, cal_reason;

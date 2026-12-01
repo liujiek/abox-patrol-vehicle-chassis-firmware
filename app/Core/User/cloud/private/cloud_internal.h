@@ -15,12 +15,14 @@
 #define CLOUD_RX_RING_SIZE 4096U
 #define CLOUD_PAYLOAD_SIZE 1536U
 #define CLOUD_PAYLOAD_LIMIT 1535U
+#define CLOUD_PUBLIC_PAYLOAD_MAX 1024U
+#define CLOUD_PUBLIC_OBJECT_MAX 768U
 #define CLOUD_TOPIC_SIZE 64U /* 11-byte prefix + 31-byte VID + 21-byte suffix + NUL */
 #define CLOUD_REQUEST_ID_SIZE CLOUD_PROTOCOL_REQUEST_ID_SIZE
 #define CLOUD_REBOOT_DELAY_MS 300U
-/* Keep the diagnostic snapshot bounded so the shared TLS manager fits while
- * retaining the formal 4 KiB RAM guard. Transport payload limits are unchanged. */
-#define CLOUD_LOG_SNAPSHOT_SIZE 1536U
+/* While no log snapshot is active, the power ledger borrows this buffer.
+ * Its lease and get_log admission are serialized by the cloud owner. */
+#define CLOUD_LOG_SNAPSHOT_SIZE 976U
 #define CLOUD_ALERT_PAYLOAD_SIZE 512U
 #define CLOUD_LOG_MAX_LINES 32U
 #define CLOUD_LOG_LINES_PER_PACKET 6U
@@ -161,6 +163,7 @@ uint8_t CloudMessages_BuildAlert(char* output, uint16_t size, const char* line, 
 void CloudMessages_BuildCalibrationResult(char* output, uint16_t size);
 // 按 Topic 分发收到的 MQTT 消息。优先识别时间同步、公共控制和内部维护入口，未知 Topic 不执行动作；解析结果仍须通过各业务门禁。
 void CloudCommands_OnMessage(const char* topic, const char* payload);
+void CloudCommands_HandlePublicControl(const char* topic, const char* payload);
 // 执行一次云消息与状态事件发送调度。比较状态变化、轮询公共发送器，空闲时再安排 ICCID 查询；消息完成以跟踪回执为准。
 void CloudTx_Service(void);
 // 清除网络变更前的云发送在途关联。通知公共云服务，重置外部消息类型及候选取消标记，避免旧回执完成新连接的动作。

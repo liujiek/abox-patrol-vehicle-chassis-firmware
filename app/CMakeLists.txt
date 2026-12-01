@@ -27,6 +27,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS TRUE)
 # Core project settings
 project(${CMAKE_PROJECT_NAME})
 message("Build type: " ${CMAKE_BUILD_TYPE})
+set(ABOX_HARDWARE "stm32f105_ec800_v1" CACHE STRING "ABox MCU hardware target")
 
 file(STRINGS "${CMAKE_SOURCE_DIR}/../VERSION" PATROL_CHASSIS_DEFAULT_VERSION LIMIT_COUNT 1)
 string(STRIP "${PATROL_CHASSIS_DEFAULT_VERSION}" PATROL_CHASSIS_DEFAULT_VERSION)
@@ -41,6 +42,16 @@ if(PATROL_CHASSIS_APP_VERSION_OVERRIDE)
     set(PATROL_CHASSIS_APP_VERSION "${PATROL_CHASSIS_APP_VERSION_OVERRIDE}")
 else()
     set(PATROL_CHASSIS_APP_VERSION "${PATROL_CHASSIS_DEFAULT_VERSION}")
+    if(ABOX_HARDWARE STREQUAL "gd32f105_ec800_v1")
+        string(APPEND PATROL_CHASSIS_APP_VERSION "-gd")
+    elseif(ABOX_HARDWARE STREQUAL "stm32f105_ec800_v1" AND CMAKE_BUILD_TYPE STREQUAL "Release")
+        string(APPEND PATROL_CHASSIS_APP_VERSION "-st")
+    endif()
+endif()
+if(ABOX_HARDWARE STREQUAL "gd32f105_ec800_v1" AND NOT PATROL_CHASSIS_APP_VERSION MATCHES "^patrol-chassis-[0-9]+\\.[0-9]+\\.[0-9]+-gd$")
+    message(FATAL_ERROR "GD32 V1 App version must be patrol-chassis-X.Y.Z-gd")
+elseif(ABOX_HARDWARE STREQUAL "stm32f105_ec800_v1" AND PATROL_CHASSIS_APP_VERSION MATCHES "-gd$")
+    message(FATAL_ERROR "STM32 V2 App version cannot end in -gd")
 endif()
 option(PATROL_CHASSIS_OTA_AUTO_SEED "Seed first stable OTA slot" ON)
 option(PATROL_DRIVE_EXECUTOR_ENABLED "Compile bounded drive executor" OFF)
@@ -80,6 +91,12 @@ set(PATROL_CHASSIS_APP_TEST_FAULT_KIND "0" CACHE STRING "1=HardFault, 2=IWDG")
 
 set(ABOX_PRODUCT_CONFIG_DIR "${CMAKE_SOURCE_DIR}/../platform_config")
 set(ABOX_PLATFORM_SCHEDULER "FREERTOS")
+if(DEFINED ABOX_BOARD_VERSION)
+    if((ABOX_HARDWARE STREQUAL "stm32f105_ec800_v1" AND NOT ABOX_BOARD_VERSION STREQUAL "v2") OR
+       (ABOX_HARDWARE STREQUAL "gd32f105_ec800_v1" AND NOT ABOX_BOARD_VERSION STREQUAL "v1"))
+        message(FATAL_ERROR "Patrol requires GD32/V1 or STM32/V2")
+    endif()
+endif()
 add_subdirectory("${CMAKE_SOURCE_DIR}/../platform" abox_platform_build)
 
 # Enable CMake support for ASM and C languages
@@ -92,7 +109,14 @@ set_property(TARGET ${CMAKE_PROJECT_NAME} APPEND PROPERTY LINK_DEPENDS
 )
 
 # Add STM32CubeMX generated sources
-add_subdirectory(cmake/stm32cubemx)
+if(ABOX_HARDWARE STREQUAL "stm32f105_ec800_v1")
+    add_subdirectory(cmake/stm32cubemx)
+elseif(ABOX_HARDWARE STREQUAL "gd32f105_ec800_v1")
+    target_sources(${CMAKE_PROJECT_NAME} PRIVATE Core/Src/freertos.c Core/Src/syscalls.c
+        Core/Src/sysmem.c Core/User/board/src/patrol_gd32_port.c)
+else()
+    message(FATAL_ERROR "Unsupported ABOX_HARDWARE: ${ABOX_HARDWARE}")
+endif()
 
 # Link directories setup
 target_link_directories(${CMAKE_PROJECT_NAME} PRIVATE
@@ -101,10 +125,15 @@ target_link_directories(${CMAKE_PROJECT_NAME} PRIVATE
 
 # Product source files and module-scoped include paths.
 include(Core/User/modules.cmake)
-abox_platform_attach_standard_clock(${CMAKE_PROJECT_NAME})
+if(ABOX_HARDWARE STREQUAL "stm32f105_ec800_v1")
+    abox_platform_attach_standard_clock(${CMAKE_PROJECT_NAME})
+endif()
 
 # Add project symbols (macros)
 target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE
+    ABOX_UART_ENABLED_MASK=0x11U
+    ABOX_SERIAL_TRANSACTION_CHUNK_SIZE=32U
+    ABOX_SERIAL_TRANSACTION_SLOTS=3U
     $<$<CONFIG:Debug>:PATROL_EC800_AT_DIAG_UART5=1>
     $<$<CONFIG:Debug>:PATROL_EC800_AT_TRACE=1>
     PATROL_OTA_AUTO_SEED=$<BOOL:${PATROL_CHASSIS_OTA_AUTO_SEED}>
@@ -154,13 +183,30 @@ list(REMOVE_ITEM CMAKE_C_IMPLICIT_LINK_LIBRARIES ob)
 
 # Add linked libraries
 target_link_libraries(${CMAKE_PROJECT_NAME}
-    stm32cubemx
     abox::mqtt_digest
+    abox::cloud_v4
+    abox::ufs_journal
+    abox::ec800_ufs_at
     # Add user defined libraries
 )
 
-abox_platform_attach_standard_app(${CMAKE_PROJECT_NAME}
-    PRODUCT_CONFIG_DIR "${ABOX_PRODUCT_CONFIG_DIR}" SCHEDULER FREERTOS)
+if(ABOX_HARDWARE STREQUAL "stm32f105_ec800_v1")
+    target_link_libraries(${CMAKE_PROJECT_NAME} stm32cubemx)
+    abox_platform_attach_standard_app(${CMAKE_PROJECT_NAME}
+        PRODUCT_CONFIG_DIR "${ABOX_PRODUCT_CONFIG_DIR}" SCHEDULER FREERTOS)
+    abox_platform_attach_uart(${CMAKE_PROJECT_NAME} HARDWARE ${ABOX_HARDWARE})
+    abox_platform_attach_target_identity(${CMAKE_PROJECT_NAME} HARDWARE ${ABOX_HARDWARE})
+    abox_platform_attach_can_port(${CMAKE_PROJECT_NAME} HARDWARE ${ABOX_HARDWARE})
+    abox_platform_attach_can_events(${CMAKE_PROJECT_NAME} HARDWARE ${ABOX_HARDWARE})
+else()
+    abox_platform_attach_f105_app(${CMAKE_PROJECT_NAME}
+        HARDWARE ${ABOX_HARDWARE} PRODUCT_CONFIG_DIR "${ABOX_PRODUCT_CONFIG_DIR}"
+        SCHEDULER FREERTOS FREERTOS_SOURCE_DIR "${CMAKE_SOURCE_DIR}/Middlewares/Third_Party/FreeRTOS/Source"
+        FREERTOS_CONFIG_DIR "${CMAKE_SOURCE_DIR}/Core/Inc" CAN CAN_EVENTS)
+    target_include_directories(${CMAKE_PROJECT_NAME} BEFORE PRIVATE "${CMAKE_SOURCE_DIR}/Core/User/board/gd32")
+endif()
+abox_platform_attach_watchdog_port(${CMAKE_PROJECT_NAME} HARDWARE ${ABOX_HARDWARE})
+abox_platform_attach_serial_transaction(${CMAKE_PROJECT_NAME})
 
 add_custom_command(TARGET ${CMAKE_PROJECT_NAME} POST_BUILD
     COMMAND ${CMAKE_OBJCOPY} -O binary $<TARGET_FILE:${CMAKE_PROJECT_NAME}> ${CMAKE_PROJECT_NAME}.bin

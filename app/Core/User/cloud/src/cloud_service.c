@@ -12,10 +12,14 @@
 #include "mqtt_config_adapter.h"
 #include "abox_mqtt_v4.h"
 #include "ota_service.h"
-#include "usart.h"
+#include "abox_uart.h"
+#include "abox_board.h"
+#include "abox_mcu.h"
+#include "main.h"
 #include "patrol_config.h"
 #include "patrol_enrollment.h"
 #include "remote_service.h"
+#include "patrol_power_ledger.h"
 #ifdef ABOX_PSK_STATION
 #include "abox_psk_station.h"
 #include "mqtt_trial_persistent.h"
@@ -27,6 +31,7 @@ static ABoxEc800Recovery g_modem_recovery;
 // 响应网络身份或配置切换事件。同时清理云发送关联状态并撤销底盘远控授权，避免旧连接下的目标继续有效。
 static void mqtt_network_changed(void)
 {
+    PatrolPowerLedger_NetworkChanged();
     CloudTx_NetworkChanged();
     RemoteService_RevokeForNetworkChange();
 }
@@ -67,6 +72,7 @@ uint8_t CloudService_ApplyMqttIdentity(const char* vid)
 {
     const char* subscriptions[4];
     if (!PatrolConfig_IsVidValid(vid)) return 0U;
+    PatrolPowerLedger_NetworkChanged();
     if (!MQTT_Core_SetClientId(vid)) return 0U;
     if (!build_public_topics(vid)) return 0U;
     (void)snprintf(g_cloud.topic_config_cmd, sizeof(g_cloud.topic_config_cmd), "/zxwl/abox/%s/internal/config", vid);
@@ -87,20 +93,21 @@ uint8_t CloudService_ApplyMqttIdentity(const char* vid)
 static uint8_t read_reset_reason(void)
 {
     uint8_t reason = 0U;
-    if (__HAL_RCC_GET_FLAG(RCC_FLAG_IWDGRST)) reason = 3U;
-    else if (__HAL_RCC_GET_FLAG(RCC_FLAG_WWDGRST)) reason = 4U;
-    else if (__HAL_RCC_GET_FLAG(RCC_FLAG_SFTRST)) reason = 5U;
-    else if (__HAL_RCC_GET_FLAG(RCC_FLAG_LPWRRST)) reason = 6U;
-    else if (__HAL_RCC_GET_FLAG(RCC_FLAG_PORRST)) reason = 2U;
-    else if (__HAL_RCC_GET_FLAG(RCC_FLAG_PINRST)) reason = 1U;
-    __HAL_RCC_CLEAR_RESET_FLAGS();
+    uint32_t causes = ABoxMcu_ResetCauses();
+    if (causes & ABOX_RESET_WATCHDOG) reason = 3U;
+    else if (causes & ABOX_RESET_WINDOW_WATCHDOG) reason = 4U;
+    else if (causes & ABOX_RESET_SOFTWARE) reason = 5U;
+    else if (causes & ABOX_RESET_LOW_POWER) reason = 6U;
+    else if (causes & ABOX_RESET_POWER_ON) reason = 2U;
+    else if (causes & ABOX_RESET_PIN) reason = 1U;
+    ABoxMcu_ClearResetCauses();
     return reason;
 }
 
 // 启动 EC800 所用 USART1 的空闲线 DMA 接收。使用固定云接收缓冲区，返回 HAL 是否接受启动请求，不在此解析 AT 或 MQTT 消息。
 static int uart_start_rx(void)
 {
-    return HAL_UARTEx_ReceiveToIdle_DMA(&huart1, g_cloud.uart_dma, sizeof(g_cloud.uart_dma)) == HAL_OK;
+    return ABoxUart_StartRx(ABOX_BOARD_UART_MODEM, ABOX_UART_RX_CIRCULAR_DMA, g_cloud.uart_dma, sizeof(g_cloud.uart_dma));
 }
 
 // 为 EC800 AT 核心提供毫秒时钟回调。上下文在本适配器中未使用，返回 HAL tick 作为超时计算基准。
@@ -114,12 +121,15 @@ static uint32_t ec800_tick(void *context)
 static int ec800_write(void *context, const uint8_t *data, uint16_t length,
                        uint32_t timeout_ms)
 {
-    return HAL_UART_Transmit((UART_HandleTypeDef *)context, (uint8_t *)data,
-                             length, timeout_ms) == HAL_OK;
+    (void)context;
+    return ABoxUart_SendBlocking(ABOX_BOARD_UART_MODEM, data, length, timeout_ms);
 }
 
 
 static ABoxAppService g_app_service;
+static void modem_rx(void *context, const uint8_t *data, uint16_t position)
+{ (void)context; (void)data; (void)ABoxEc800Rx_OnDmaEvent(&g_cloud.ec800_rx, position); }
+static void modem_error(void *context) { (void)context; ABoxEc800Rx_RequestRestart(&g_cloud.ec800_rx); }
 // 处理云业务发送、维护结果及延后重启。维护响应按试连结果安排，发送调度在此轮询；只有既有重启条件和期限成立时才执行系统复位。
 static void app_cloud(void *context, uint32_t now);
 // 在云连接前处理试连与 OTA 的阶段结果。安排安装就绪或失败响应并检查配置、模块电源与 TLS 预置条件；返回能否继续云服务阶段。
@@ -151,8 +161,15 @@ static void app_before_enrollment(void *context, uint32_t now);
 static void app_enrollment(void *context, uint32_t now);
 // 安全重启 EC800 DMA 接收路径。先停止 DMA、重置接收器状态再重启，任一步失败返回零，由上层安排恢复。
 static int app_restart_rx(void *context);
+static void app_after_at(void *context, uint32_t now)
+{ (void)context; (void)now; if (EC_Power_IsOnDone()) PatrolPowerLedger_Poll(); }
+static void app_ota(void *context, uint32_t now)
+{ (void)context; (void)now; if (!PatrolPowerLedger_StorageBusy()) OtaService_Task(); }
+static void modem_reset(void)
+{ PatrolEnrollment_AfterModemReset(); PatrolPowerLedger_AfterModemReset(); }
 static const ABoxAppServicePort app_port = {
     .restart_rx = app_restart_rx,
+    .after_at = app_after_at, .ota = app_ota,
     .before_enrollment = app_before_enrollment,
     .enrollment = app_enrollment,
     .cloud = app_cloud, .before_cloud = app_before_cloud, .can_connect = app_can_connect,
@@ -165,6 +182,7 @@ static const ABoxAppServicePort app_port = {
 // 初始化 EC800、MQTT、注册、OTA 与云调度适配器。绑定固定接收存储和平台服务，加载本车配置并建立安全默认状态；关键初始化失败时保持通信服务未就绪。
 void CloudService_Init(void)
 {
+    static const ABoxUartEvents modem_events = {0, modem_rx, 0, modem_error, 0};
     g_cloud.initialized = 0U;
     memset(&g_cloud.telemetry, 0, sizeof(g_cloud.telemetry));
     MQTT_CoreConfig_t mqtt;
@@ -176,6 +194,7 @@ void CloudService_Init(void)
         APP_LOGE("CLOUD", "RX initialization failed; communication disabled");
         return;
     }
+    if (!ABoxUart_SetEvents(ABOX_BOARD_UART_MODEM, &modem_events)) return;
     const ABoxCloudServiceOptions cloud_options = { CLOUD_IDLE_HEARTBEAT_MS, CLOUD_IDLE_STATUS_MS, 0U };
     if (!ABoxCloudService_Init(&g_cloud.cloud, &cloud_options, HAL_GetTick())) {
         APP_LOGE("CLOUD", "cloud initialization failed; communication disabled");
@@ -203,7 +222,7 @@ void CloudService_Init(void)
     g_cloud.config_ready = !CloudService_NeedsEnrollment();
 
     {
-        const ABoxEc800AtPort at_port = {&huart1, ec800_tick, ec800_write, 0};
+        const ABoxEc800AtPort at_port = {0, ec800_tick, ec800_write, 0};
         if (!EC800_AT_Init(&g_cloud.at_core, &at_port)) {
             APP_LOGE("CLOUD", "AT initialization failed; communication disabled");
             return;
@@ -234,7 +253,7 @@ void CloudService_Init(void)
     }
     MQTT_Core_Init(&mqtt, CloudCommands_OnMessage);
     MQTT_Core_SetNetworkChangedCallback(mqtt_network_changed);
-    MQTT_Core_SetModemResetCallback(PatrolEnrollment_AfterModemReset);
+    MQTT_Core_SetModemResetCallback(modem_reset);
     MQTT_Core_SetAtCore(&g_cloud.at_core);
     if (!MQTT_Core_Bridge()->initialized) {
         APP_LOGE("CLOUD", "MQTT bridge initialization failed; communication disabled");
@@ -249,6 +268,8 @@ void CloudService_Init(void)
     MqttTrialManager_Init();
     if (!PatrolEnrollment_Init(&g_cloud.at_core))
         APP_LOGE("ENROLL", "initialization failed; enrollment unavailable");
+    if (!PatrolPowerLedger_Init(&g_cloud.at_core))
+        APP_LOGE("POWER", "ledger initialization failed; power-on unavailable");
 
     EC_Power_Init();
     EC_Power_StartOnSequence();
@@ -310,7 +331,7 @@ void CloudService_Task(void)
 static int app_restart_rx(void *context)
 {
     (void)context;
-    if (HAL_UART_DMAStop(&huart1) != HAL_OK) {
+    if (!ABoxUart_AbortRx(ABOX_BOARD_UART_MODEM)) {
         APP_LOGE("UART", "RX stop failed");
         return 0;
     }
@@ -326,7 +347,7 @@ static void app_before_enrollment(void *context, uint32_t now)
 {
     (void)context; (void)now;
     if (CloudService_NeedsEnrollment() && EC_Power_IsOnDone() &&
-        !OtaService_IsProvisioned() && !OtaService_IsBusy() &&
+        !OtaService_IsProvisioned() && !OtaService_IsBusy() && !PatrolPowerLedger_StorageBusy() &&
         (int32_t)(HAL_GetTick() - g_enroll_provision_due) >= 0) {
         if (OtaService_BeginProvisioning())
             g_enroll_provision_due = HAL_GetTick() + 60000U;
@@ -336,7 +357,7 @@ static void app_before_enrollment(void *context, uint32_t now)
 static void app_enrollment(void *context, uint32_t now)
 {
     (void)context; (void)now;
-    PatrolEnrollment_Task();
+    if (!PatrolPowerLedger_StorageBusy()) PatrolEnrollment_Task();
 }
 // 在云连接前处理试连与 OTA 的阶段结果。安排安装就绪或失败响应并检查配置、模块电源与 TLS 预置条件；返回能否继续云服务阶段。
 static int app_before_cloud(void *context, uint32_t now)
@@ -364,7 +385,7 @@ static int app_before_cloud(void *context, uint32_t now)
     if (!g_cloud.config_ready || !EC_Power_IsOnDone()) return 0;
     if (PatrolConfig_Get() != 0 && PatrolConfig_Get()->mqtt_tls_enabled &&
         PatrolConfig_MqttCredentials()->mode == ABOX_TLS_AUTH_CA && !OtaService_IsProvisioned() &&
-        !g_cloud.tls_provision_started)
+        !g_cloud.tls_provision_started && !PatrolPowerLedger_StorageBusy())
     {
         if (OtaService_BeginProvisioning()) g_cloud.tls_provision_started = 1U;
     }
@@ -386,7 +407,7 @@ static int app_transport_error(void *context) { (void)context; return MQTT_Core_
 static int app_maintenance_busy(void *context)
 {
     ABoxMqttTrialState state = MqttTrialManager_State(); (void)context;
-    return !MqttTrialManager_RuntimeRecoveryAllowed() || (state != ABOX_MQTT_TRIAL_IDLE && state != ABOX_MQTT_TRIAL_COMMITTED && state != ABOX_MQTT_TRIAL_FAILED) ||
+    return PatrolPowerLedger_StorageBusy() || !MqttTrialManager_RuntimeRecoveryAllowed() || (state != ABOX_MQTT_TRIAL_IDLE && state != ABOX_MQTT_TRIAL_COMMITTED && state != ABOX_MQTT_TRIAL_FAILED) ||
         (MqttRuntime_State() == ABOX_MQTT_RUNTIME_BLOCKED && !MqttRuntime_NeedsModemRecovery());
 }
 // 处理公共 App 服务向产品发出的事件。网络变更事件触发发送状态清理及运动会话撤销，其他事件保持现有处理方式。
@@ -450,7 +471,7 @@ static void app_cloud(void *context, uint32_t now)
     }
 #endif
     if (ready && g_cloud.ota_begin_pending && (int32_t)(HAL_GetTick() - g_cloud.ota_begin_due) >= 0 &&
-        !EC800_AT_IsBusy(&g_cloud.at_core))
+        !EC800_AT_IsBusy(&g_cloud.at_core) && !PatrolPowerLedger_StorageBusy())
     {
         if (OtaService_BeginProvisioning()) g_cloud.ota_begin_pending = 0U;
     }
@@ -459,18 +480,4 @@ static void app_cloud(void *context, uint32_t now)
         __disable_irq();
         NVIC_SystemReset();
     }
-}
-
-// 在 UART DMA 接收回调中登记 EC800 新数据。只接受 USART1 事件，使用 DMA 写位置通知环形接收器；中断内不解析 JSON 或执行云命令。
-void CloudService_OnUartRxEvent(UART_HandleTypeDef* huart, uint16_t size)
-{
-    if ((huart == 0) || (huart->Instance != USART1)) return;
-    (void)ABoxEc800Rx_OnDmaEvent(&g_cloud.ec800_rx, size);
-}
-
-// 在 EC800 UART 错误时登记接收重启请求。只处理 USART1，将耗时恢复延后到服务调度，避免在中断内执行复杂重连。
-void CloudService_OnUartError(UART_HandleTypeDef* huart)
-{
-    if ((huart == 0) || (huart->Instance != USART1)) return;
-    ABoxEc800Rx_RequestRestart(&g_cloud.ec800_rx);
 }

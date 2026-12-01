@@ -1,0 +1,7 @@
+{
+  "extends": "service_stack_budget.json",
+  "chains": {
+    "maintenance_commit_flash": ["Patrol_RemoteTask", "CloudService_Task", "ABoxAppService_Poll", "app_before_cloud", "MqttTrialManager_Poll", "ABoxMaintenanceService_Commit", "ABoxConfigStore_Commit", "write_config_snapshot", "PatrolConfig_Save", "OTA_Info_SaveRemoteConfig", "ota_info_write_raw", "ota_info_write_raw_unlocked", "flash_program_words", "ABox_PortFlashWrite", "flash_write", "ABoxFlash_Program", "ABoxFlashHw_Program", "ABoxGd32Flash_Write", "fmc_word_program", "fmc_bank0_ready_wait"],
+    "uart_rx_retry": ["Patrol_RemoteTask", "CloudService_Task", "ABoxAppService_Poll", "app_restart_rx", "ABoxUart_StartRx", "ABoxDmaResource_Claim", "ABoxCritical_Enter"]
+  }
+}

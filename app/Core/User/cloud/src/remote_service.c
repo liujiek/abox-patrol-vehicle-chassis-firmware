@@ -14,19 +14,10 @@
 #include "vehicle_power_output.h"
 #include "center_calibration.h"
 #include "patrol_runtime.h"
+#include "ota_service.h"
 #include <stdlib.h>
 #include "FreeRTOS.h"
 #include "task.h"
-
-/* 私有 RAM 缓存按 4 字节对齐，去除每槽尾部 4 字节填充；64 位时间、4 槽及 64 字符 requestId 均保留。 */
-typedef struct __attribute__((packed, aligned(4))) {
-    uint64_t expires_at, protect_until, protect_mono;
-    uint16_t code;
-    uint8_t power_on;
-    char request_id[65];
-} ABoxPowerReplay;
-_Static_assert(sizeof(ABoxPowerReplay) == 92U, "Power replay RAM budget changed");
-static ABoxPowerReplay g_power_replay[4];
 
 static uint8_t g_remote_initialized;
 static ChassisControl g_control;
@@ -42,6 +33,7 @@ static uint8_t g_lab_hold_state;
 // 在临界区撤销共享控制会话和运动目标。清除使能、会话标识、行走和转向目标；只操作控制状态，驱动器停车由运动任务推进。
 void RemoteService_Revoke(void)
 {
+    VehiclePowerOutput_CancelPendingOn();
     taskENTER_CRITICAL();
     g_control.enable_request = 0; g_control.session_active = 0;
     g_control.target_rpm = 0; g_control.requested_rpm = 0;
@@ -95,12 +87,14 @@ void RemoteService_LabSeedNetworkState(void)
 // 将执行失败交给先撤使能后锁存的统一流程；pending 阶段已拒绝新运动，既有首因不会被派生错误覆盖。
 void RemoteService_ExecutionFault(void)
 {
+    VehiclePowerOutput_CancelPendingOn();
     taskENTER_CRITICAL();
     ChassisControl_RequestFault(&g_control, CHASSIS_STOP_EXECUTION_FAULT);
     taskEXIT_CRITICAL();
 }
 void RemoteService_SafetyFault(ChassisStopReason reason)
 {
+    VehiclePowerOutput_CancelPendingOn();
     taskENTER_CRITICAL();
     ChassisControl_RequestFault(&g_control, reason);
     taskEXIT_CRITICAL();
@@ -112,12 +106,13 @@ void RemoteService_CompleteFaultStop(void)
     ChassisControl_CompleteFaultStop(&g_control);
     taskEXIT_CRITICAL();
 }
-// 初始化共享远控仲裁及请求缓存。根据 Config V5 填入标定有效性，保留内部行走禁用位并清空会话和重放记录；不会自动使能。
-void RemoteService_Init(void)
+// 初始化远控仲裁；故障复位保留电源去重记录，但始终清除运动会话和目标。
+static void remote_service_init(uint8_t clear_power_replay)
 {
     const PatrolRemoteConfigV5_t* cfg = PatrolConfig_Get();
     ChassisFeedback feedback = {0};
     uint8_t drive_brake = g_control.drive_brake;
+    VehiclePowerOutput_CancelPendingOn();
     uint8_t maintenance = g_control.feedback.motion_inhibited;
     uint8_t collision = g_control.collision;
     uint32_t collision_at = g_control.reversal_started_ms, joystick_at = g_control.last_zero_feedback_ms;
@@ -140,11 +135,14 @@ void RemoteService_Init(void)
     ChassisControl_SetFeedback(&g_control, &feedback);
     g_last_request_id[0] = '\0';
     g_last_response[0] = '\0';
-    memset(g_power_replay, 0, sizeof(g_power_replay));
+    (void)clear_power_replay;
     g_remote_initialized = 1U;
     APP_LOGI("REMOTE", "initialized calibrated=%u; outputs gated",
              (unsigned int)feedback.calibrated);
 }
+
+void RemoteService_Init(void) { remote_service_init(1U); }
+void RemoteService_ResetMotion(void) { remote_service_init(0U); }
 
 // 在远控任务上下文中推进安全检查。未初始化时返回，实验保持状态受编译开关限制；正常路径持临界区调用安全周期处理。
 void RemoteService_Task(void)
@@ -226,6 +224,7 @@ uint8_t RemoteService_ApplyLocal(const char* action, const char* session_id,
     if (!g_remote_initialized || action == NULL || session_id == NULL || !session_id[0]) return 0U;
     taskENTER_CRITICAL();
     if (!strcmp(action, "stop")) {
+        VehiclePowerOutput_CancelPendingOn();
         accepted = ChassisControl_Apply(&g_control, action, session_id, seq, lease_ms,
                                         rpm, steering_mdeg, now_ms);
     } else if (!CenterCalibration_IsActive() &&
@@ -250,9 +249,8 @@ uint8_t RemoteService_HandleControl(const char* payload, uint16_t length, char* 
     char steering_value[24];
     int written;
     uint8_t request_conflict = 0U;
-    uint8_t stop_applied = 0U, power_cached = 0U;
+    uint8_t stop_applied = 0U;
     uint8_t digest[32];
-    int power_slot = -1;
     ABoxClockSnapshot clock = TimeBase_GetSnapshot();
     if (!g_remote_initialized || payload == 0 || response == 0 || size == 0U) return 0U;
     parse_status = ChassisCloud_Parse(payload, length, &command);
@@ -262,6 +260,7 @@ uint8_t RemoteService_HandleControl(const char* payload, uint16_t length, char* 
     /* A valid safety stop takes effect even on replay or requestId conflict. */
     if (parse_status == CHASSIS_CLOUD_OK && command.type == CHASSIS_CLOUD_COMMAND_MOTION &&
         strcmp(command.action, "stop") == 0) {
+        VehiclePowerOutput_CancelPendingOn();
         taskENTER_CRITICAL();
         stop_applied = ChassisControl_Apply(&g_control, command.action, command.session_id,
             command.seq, command.lease_ms, command.drive_rpm,
@@ -272,24 +271,6 @@ uint8_t RemoteService_HandleControl(const char* payload, uint16_t length, char* 
     if (parse_status == CHASSIS_CLOUD_OK && command.type == CHASSIS_CLOUD_COMMAND_POWER_OFF) {
         RemoteService_Revoke();
         (void)VehiclePowerOutput_Set(0U);
-    }
-    if (parse_status == CHASSIS_CLOUD_OK) {
-        for (unsigned i=0; i<4; ++i) {
-            ABoxPowerReplay *e = &g_power_replay[i];
-            if (e->request_id[0] && !strcmp(e->request_id,command.request_id)) {
-                uint8_t original_digest[32];
-                if (command.type != CHASSIS_CLOUD_COMMAND_POWER_ON ||
-                    !ABoxMqttDigest_NullRequest("power_on", 1, e->expires_at, original_digest) ||
-                    memcmp(digest, original_digest, sizeof(digest))) {
-                    code = 4006U; message = "requestId conflict"; request_conflict = 1U;
-                } else { code = e->code; message = code == 200U ? "operation accepted" : "power output unavailable";
-                         power_cached = 1U; power_slot = (int)i; }
-                goto format_response;
-            }
-            if (!e->request_id[0] || (clock.quality == ABOX_CLOCK_SYNCHRONIZED &&
-                clock.mono_ms >= e->protect_mono && clock.utc_ms >= clock.error_ms &&
-                clock.utc_ms - clock.error_ms >= e->protect_until)) power_slot = (int)i;
-        }
     }
     if (strcmp(command.request_id, g_last_request_id) == 0 && g_last_response[0] != '\0')
     {
@@ -321,8 +302,10 @@ uint8_t RemoteService_HandleControl(const char* payload, uint16_t length, char* 
                 message = code == 4003U ? "trusted time unavailable" : "request expired";
                 goto format_response;
             }
-            if (target_on && power_slot < 0) {
-                code = 4003U; message = "idempotency cache full"; goto format_response;
+            /* Valid ON requests are owned by the asynchronous durable ledger.
+             * Never allow a direct caller to bypass its reservation. */
+            if (target_on) {
+                code = 4003U; message = "power ledger required"; goto format_response;
             }
             if (!target_on) RemoteService_Revoke();
             if (!VehiclePowerOutput_IsAvailable()) {
@@ -338,15 +321,6 @@ uint8_t RemoteService_HandleControl(const char* payload, uint16_t length, char* 
                 accepted = 1U;
                 code = 200U;
                 message = "operation accepted";
-            }
-            if (target_on) {
-                ABoxPowerReplay *e = &g_power_replay[power_slot];
-                strcpy(e->request_id,command.request_id); e->expires_at=command.expires_at;
-                e->protect_until=ABoxMqttV4_IdempotencyProtectUntil(command.expires_at);
-                uint64_t lower=clock.utc_ms > clock.error_ms ? clock.utc_ms-clock.error_ms : 0U;
-                uint64_t remaining=e->protect_until > lower ? e->protect_until-lower : 0U;
-                e->protect_mono=UINT64_MAX-clock.mono_ms < remaining ? UINT64_MAX : clock.mono_ms+remaining;
-                e->code=code; e->power_on=VehiclePowerOutput_IsOn();
             }
             goto format_response;
         }
@@ -394,7 +368,7 @@ format_response:
             "{\"version\":\"4.0\",\"timestamp\":%s,\"data\":{"
             "\"requestId\":\"%s\",\"code\":%u,\"msg\":\"%s\",\"result\":{\"powerOutputOn\":%s}}}",
             timestamp, command.request_id, (unsigned int)code, message,
-            (power_cached ? g_power_replay[power_slot].power_on : VehiclePowerOutput_IsOn()) ? "true" : "false");
+            VehiclePowerOutput_IsOn() ? "true" : "false");
     else
         written = snprintf(response, size,
             "{\"version\":\"4.0\",\"timestamp\":%s,\"data\":{"
@@ -410,6 +384,28 @@ format_response:
         if ((size_t)written < sizeof(g_last_response)) strcpy(g_last_response, response);
     }
     return 1U;
+}
+
+uint8_t RemoteService_HasCachedRequest(const char *request_id)
+{
+    return request_id && g_last_response[0] && !strcmp(g_last_request_id, request_id);
+}
+
+/* Called only after durable reservation. No task may interleave a local OFF
+ * between the generation check and the output command. */
+int RemoteService_PowerOnPrepared(uint32_t generation, uint8_t *power_on)
+{
+    int result;
+    if (!power_on) return -1;
+    taskENTER_CRITICAL();
+    if (!g_remote_initialized || g_control.feedback.motion_inhibited ||
+        VehiclePowerOutput_StopGeneration() != generation || OtaService_IsBusy()) result = -2;
+    else if (!VehiclePowerOutput_IsAvailable()) result = 0;
+    else if (!VehiclePowerOutput_Set(1U)) result = -1;
+    else { g_control.auto_center_inhibited = 0U; result = 1; }
+    *power_on = VehiclePowerOutput_IsOn();
+    taskEXIT_CRITICAL();
+    return result;
 }
 
 // 返回共享底盘控制上下文的只读视图。指针指向模块静态存储，会被其他任务更新；跨字段一致性读取需遵守临界区约定，不得保存为独立历史快照。

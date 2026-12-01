@@ -1,5 +1,5 @@
 # Generated firmware build output
-build/
+/build/
 app/build/
 dist/
 out/
@@ -22,5 +22,4 @@ outputs/
 __pycache__/
 *.py[cod]
 
-# Uncompressed evidence is retained locally; tracked gzip archive is lossless.
-/docs/operations/evidence/2026-10-24-dual-can-repro-111810-128058/frames.jsonl
+/temp-version/

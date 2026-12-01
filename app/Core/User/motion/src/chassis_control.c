@@ -292,7 +292,7 @@ uint8_t ChassisControl_Apply(ChassisControl* control, const char* action, const 
     return 1U;
 }
 
-// 周期检查租约、防撞恢复和换向停车确认。碰撞只保持零速；真实换向超出 6 秒仍撤使能并锁存故障。
+// 周期检查租约、防撞恢复和换向停车确认；换向须连续三次确认双轮不超过 20 rpm，6 秒超时撤使能并锁存故障。
 void ChassisControl_Tick(ChassisControl* control, uint32_t now_ms)
 {
     ChassisStopReason reason = ChassisControl_SafetyReason(control, now_ms);

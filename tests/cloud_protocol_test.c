@@ -54,12 +54,21 @@ int main(void)
         "{\"version\":\"2.0\",\"data\":{\"requestId\":\"req-3\","
         "\"command\":\"ota_upgrade\",\"params\":{\"url\":\"https://ota.zxwl.ntiov.com:20443/fw-revisions/patrol_vehicle_chassis/patrol-chassis-1.1.1/patrol_vehicle_chassis_app.bin\","
         "\"version\":\"patrol-chassis-1.1.1\",\"size\":12345,\"crc32\":\"89ABCDEF\"}}}";
+    static const char ota_gd[] =
+        "{\"version\":\"2.0\",\"data\":{\"requestId\":\"gd\",\"command\":\"ota_upgrade\","
+        "\"params\":{\"url\":\"https://ota.test/app.bin\",\"version\":\"patrol-chassis-1.1.1-gd\",\"size\":12345,\"crc32\":\"89ABCDEF\"}}}";
+    static const char ota_st[] =
+        "{\"version\":\"2.0\",\"data\":{\"requestId\":\"st\",\"command\":\"ota_upgrade\","
+        "\"params\":{\"url\":\"https://ota.test/app.bin\",\"version\":\"patrol-chassis-1.1.1-st\",\"size\":12345,\"crc32\":\"89ABCDEF\"}}}";
+    static const char ota_invalid_suffix[] =
+        "{\"version\":\"2.0\",\"data\":{\"requestId\":\"bad-gd\",\"command\":\"ota_upgrade\","
+        "\"params\":{\"url\":\"https://ota.test/app.bin\",\"version\":\"patrol-chassis-1.1.1-gdx\",\"size\":12345,\"crc32\":\"89ABCDEF\"}}}";
     static const char set_mqtt[] =
         "{\"version\":\"2.0\",\"data\":{\"requestId\":\"req-4\","
         "\"command\":\"internal_config\",\"params\":{\"action\":\"set_mqtt\","
         "\"vid\":\"PATROL_CHASSIS-001\",\"host\":\"36.153.162.171\",\"port\":19683,"
         "\"username\":\"patrol\",\"password\":\"test-pass\","
-        "\"tlsEnabled\":false,\"tlsProfileId\":0}}}";
+        "\"tlsEnabled\":true,\"tlsProfileId\":0}}}";
     static const char bad_set_mqtt[] =
         "{\"version\":\"2.0\",\"data\":{\"requestId\":\"req-5\","
         "\"command\":\"internal_config\",\"params\":{\"action\":\"set_mqtt\","
@@ -122,6 +131,9 @@ int main(void)
     if (!expect_status("wrong_product", wrong_product, 0U, CLOUD_PROTOCOL_INVALID,
                        CLOUD_PROTOCOL_ACTION_NONE, "req-wrong")) return 1;
     if (!expect_status("ota", ota, 1U, CLOUD_PROTOCOL_OK, CLOUD_PROTOCOL_ACTION_OTA, "req-3")) return 1;
+    if (!expect_status("ota gd", ota_gd, 1U, CLOUD_PROTOCOL_OK, CLOUD_PROTOCOL_ACTION_OTA, "gd")) return 1;
+    if (!expect_status("ota st", ota_st, 1U, CLOUD_PROTOCOL_OK, CLOUD_PROTOCOL_ACTION_OTA, "st")) return 1;
+    if (!expect_status("ota bad suffix", ota_invalid_suffix, 1U, CLOUD_PROTOCOL_INVALID, CLOUD_PROTOCOL_ACTION_NONE, "bad-gd")) return 1;
     if (!expect_status("set_mqtt", set_mqtt, 0U, CLOUD_PROTOCOL_OK, CLOUD_PROTOCOL_ACTION_SET_MQTT, "req-4")) return 1;
     if (!expect_status("bad_set_mqtt", bad_set_mqtt, 0U, CLOUD_PROTOCOL_INVALID, CLOUD_PROTOCOL_ACTION_NONE, "req-5")) return 1;
     if (!expect_status("missing_tls", missing_tls, 0U, CLOUD_PROTOCOL_INVALID, CLOUD_PROTOCOL_ACTION_NONE, "req-tls")) return 1;
@@ -196,7 +208,7 @@ int main(void)
             snprintf(json, sizeof(json), "{\"version\":\"2.0\",\"timestamp\":0,\"data\":{\"requestId\":\"vid-test\","
                 "\"command\":\"internal_config\",\"params\":{\"action\":\"set_mqtt\",\"vid\":\"%s\","
                 "\"host\":\"broker.example\",\"port\":19683,\"username\":\"u\",\"password\":\"p\","
-                "\"tlsEnabled\":false,\"tlsProfileId\":0}}}", vid);
+                "\"tlsEnabled\":true,\"tlsProfileId\":0}}}", vid);
             if (CloudProtocol_Parse(json, (uint16_t)strlen(json), 0U, &request) !=
                 (n <= 31 ? CLOUD_PROTOCOL_OK : CLOUD_PROTOCOL_INVALID)) return 1;
             if (n <= 31 && strcmp(vid, request.mqtt_vid)) return 1;
@@ -205,7 +217,7 @@ int main(void)
             snprintf(json, sizeof(json), "{\"version\":\"2.0\",\"timestamp\":0,\"data\":{\"requestId\":\"vid-test\","
                 "\"command\":\"internal_config\",\"params\":{\"action\":\"set_mqtt\",\"vid\":\"%s\","
                 "\"host\":\"broker.example\",\"port\":19683,\"username\":\"u\",\"password\":\"p\","
-                "\"tlsEnabled\":false,\"tlsProfileId\":0}}}", invalid[i]);
+                "\"tlsEnabled\":true,\"tlsProfileId\":0}}}", invalid[i]);
             if (CloudProtocol_Parse(json, (uint16_t)strlen(json), 0U, &request) != CLOUD_PROTOCOL_INVALID) return 1;
         }
     }

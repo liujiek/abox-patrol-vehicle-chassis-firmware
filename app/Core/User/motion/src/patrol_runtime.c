@@ -26,6 +26,7 @@ PatrolMotion g_motion;
 static MotionFaultRecord last_fault;
 static uint8_t fault_captured, fault_dirty, fault_storage;
 static PatrolFaultStop fault_stop;
+static uint8_t recovery_next_node;
 #define PATROL_COORDINATE_PREPARE_MS 7000U
 // 复制最近一次运动故障记录。在临界区读取固定快照，记录是否存在由返回值表示；故障记录与实时反馈是不同证据。
 uint8_t PatrolRuntime_GetFault(MotionFaultRecord* record)
@@ -145,6 +146,7 @@ static uint8_t service_fault_stop(void)
 // 初始化运动诊断、执行器与标定运行上下文。载入既有故障证据并建立安全默认状态，不自动恢复遥控会话或发出运动目标。
 void PatrolRuntime_Init(void)
 {
+    recovery_next_node = 0U;
     g_motion.coordinate_preparing = 0U;
     PatrolFaultStop_Init(&fault_stop);
     PatrolDiagnostics_Init(&g_motion.diagnostics);
@@ -177,7 +179,7 @@ uint8_t PatrolRuntime_ResetFault(void)
     PatrolAutoCenter_Cancel(&g_motion.auto_center);
     g_motion.center_cal.phase=CENTER_CAL_IDLE; g_motion.center_cal.session_id[0]=0;
     g_motion.center_cal.encoder_write_state=0; g_motion.center_cal.fault=0;
-    RemoteService_Init(); /* No permit, enable, target or previous session survives. */
+    RemoteService_ResetMotion(); /* Revoke motion without discarding power replay protection. */
     fault_captured=0;
     PatrolFaultStop_Init(&fault_stop);
     PatrolRuntimePort_Exit(); return 1;
@@ -387,9 +389,9 @@ static uint32_t feedback_due;
  * can still be Operation Enabled. The normal chain then deadlocks: the steering
  * coordinate and power_ready require the steering disabled and the drive not
  * enabled, but the executors that would disable them cannot start until
- * power_ready. Break the deadlock by forcing both nodes pre-operational when
+ * power_ready. Break the deadlock by requesting CiA402 shutdown when
  * they are enabled, nothing owns the actuators and both executors are idle. */
-// 判断是否需要补发驱动器 shutdown 恢复命令。以会话、执行器、供电和恢复节流状态约束补发，避免持续停留在 Operation Enabled；不能取代正常停车确认。
+// 无会话且双执行器空闲时，仅以新鲜使能反馈请求 shutdown；发送成功不作为撤使能确认或运动许可。
 static uint8_t recovery_wanted(uint32_t now)
 {
     const ChassisControl* c = RemoteService_State();
@@ -754,20 +756,23 @@ void PatrolRuntime_Tick(void)
         fault_dirty=0;
     }
     /* >>>>> DRIVE-RECOVERY: START >>>>> */
-    if (VehiclePowerOutput_IsOn() && !PatrolRuntimePort_CanBusOffActive() &&
-        PatrolRuntimePort_CanTxReady())
+    if (PATROL_CHASSIS_ACTUATION_ENABLED && VehiclePowerOutput_IsOn() &&
+        !PatrolRuntimePort_CanBusOffActive())
     {
         PatrolRuntimePort_Enter();
         if (recovery_wanted(now)) {
-            PatrolCanFrame rec;
-            uint8_t ok1, ok2;
-            /* The drives ignore NMT pre-operational while in Operation Enabled;
-             * the CiA402 shutdown controlword is what actually releases them. */
-            rec = PatrolCanopen_SdoWrite16(PATROL_CANOPEN_STEERING_NODE, 0x6040U, 0U, 6U);
-            ok1 = PatrolRuntimePort_SendCan(&rec);
-            rec = PatrolCanopen_SdoWrite16(PATROL_CANOPEN_DRIVE_NODE, 0x6040U, 0U, 6U);
-            ok2 = PatrolRuntimePort_SendCan(&rec);
-            APP_LOGI("RECOVER", "shutdown steer=%u drive=%u", (unsigned)ok1, (unsigned)ok2);
+            /* Only shutdown is allowed here. Check each mailbox separately and
+             * rotate after a successful write so one mailbox serves both nodes.
+             * Diagnostic feedback, not the submission result, clears enabled. */
+            for (uint8_t attempt = 0U; attempt < 2U; ++attempt) {
+                uint8_t node = recovery_next_node ? PATROL_CANOPEN_DRIVE_NODE : PATROL_CANOPEN_STEERING_NODE;
+                uint8_t compiled = recovery_next_node ? PATROL_DRIVE_EXECUTOR_ENABLED : PATROL_STEERING_EXECUTOR_ENABLED;
+                if (!compiled) { recovery_next_node ^= 1U; continue; }
+                if (!PatrolRuntimePort_CanTxReady()) break;
+                PatrolCanFrame rec = PatrolCanopen_SdoWrite16(node, 0x6040U, 0U, 6U);
+                if (!PatrolRuntimePort_SendCan(&rec)) break;
+                recovery_next_node ^= 1U;
+            }
         }
         PatrolRuntimePort_Exit();
     }

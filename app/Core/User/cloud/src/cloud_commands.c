@@ -14,6 +14,7 @@
 #include "mqtt_trial_persistent.h"
 #include "ota_service.h"
 #include "remote_service.h"
+#include "patrol_power_ledger.h"
 #include "patrol_config.h"
 #include "patrol_runtime.h"
 #include "center_calibration.h"
@@ -138,7 +139,7 @@ static __attribute__((noinline)) void handle_config_request(const CloudProtocolR
     }
     else if (action == CLOUD_PROTOCOL_ACTION_GET_LOG)
     {
-        if (g_cloud.log_active)
+        if (g_cloud.log_active || PatrolPowerLedger_StorageBusy())
         {
             CloudMessages_ScheduleSimpleError(g_cloud.topic_config_resp, request_id, 409U, "DEVICE_BUSY");
             return;
@@ -173,13 +174,17 @@ static __attribute__((noinline)) void handle_config_request(const CloudProtocolR
             }
             credentials = &request->mqtt_psk;
         } else {
-        strcpy(candidate.vid, request->mqtt_vid);
-        strcpy(candidate.mqtt_host, request->mqtt_host);
-        candidate.mqtt_port = request->mqtt_port;
-        strcpy(candidate.mqtt_username, request->mqtt_username);
-        strcpy(candidate.mqtt_password, request->mqtt_password);
-        candidate.mqtt_tls_enabled = request->mqtt_tls_enabled;
-        candidate.mqtt_tls_profile_id = request->mqtt_tls_profile_id;
+            if (!MqttRuntime_ActiveTls()) {
+                CloudMessages_ScheduleSimpleError(g_cloud.topic_config_resp, request_id, 409U, "TLS_REQUIRED");
+                return;
+            }
+            strcpy(candidate.vid, request->mqtt_vid);
+            strcpy(candidate.mqtt_host, request->mqtt_host);
+            candidate.mqtt_port = request->mqtt_port;
+            strcpy(candidate.mqtt_username, request->mqtt_username);
+            strcpy(candidate.mqtt_password, request->mqtt_password);
+            candidate.mqtt_tls_enabled = request->mqtt_tls_enabled;
+            candidate.mqtt_tls_profile_id = request->mqtt_tls_profile_id;
         }
         if (!boot_state_allows_reboot() || OtaService_IsBusy() ||
             g_cloud.mqtt_candidate_pending || g_cloud.mqtt_persistent_active ||
@@ -304,7 +309,7 @@ static void handle_ota_request(const CloudProtocolRequest_t* request)
                                 "{\"otaPhase\":\"CONFIRMED\"}", 0U);
         return;
     }
-    if (OtaService_IsBusy()) { CloudMessages_ScheduleSimpleError(g_cloud.topic_ota_resp, request->request_id, 409U, "DEVICE_BUSY"); return; }
+    if (OtaService_IsBusy() || PatrolPowerLedger_StorageBusy()) { CloudMessages_ScheduleSimpleError(g_cloud.topic_ota_resp, request->request_id, 409U, "DEVICE_BUSY"); return; }
     if (BootState_Load(&state) && (state.state != BOOT_STATE_NORMAL && state.state != BOOT_STATE_CONFIRMED)) {
         CloudMessages_ScheduleSimpleError(g_cloud.topic_ota_resp, request->request_id, 409U, "DEVICE_BUSY"); return;
     }
@@ -320,45 +325,6 @@ static void handle_ota_request(const CloudProtocolRequest_t* request)
     }
     CloudMessages_CopyString(g_cloud.ota_request_id, sizeof(g_cloud.ota_request_id), request->request_id);
     g_cloud.ota_response_waiting = 1U;
-}
-
-// 将公共控制请求交给底盘远控服务并调度响应。公共协议与内部维护协议保持分离，响应缓冲区受限；实际会话和安全仲裁由 RemoteService 完成。
-static __attribute__((noinline)) void handle_public_control(const char* payload)
-{
-    /* Remote owns this workspace. ScheduleRawResponse copies it before a later
-     * report reuses it; the transport also owns its own publish copy. */
-    char *response = g_cloud.tx_payload;
-    cJSON* root = cJSON_Parse(payload);
-    cJSON* data = root ? cJSON_GetObjectItemCaseSensitive(root, "data") : 0;
-    cJSON* command = cJSON_IsObject(data) ? cJSON_GetObjectItemCaseSensitive(data, "command") : 0;
-    cJSON* request_id = cJSON_IsObject(data) ? cJSON_GetObjectItemCaseSensitive(data, "requestId") : 0;
-    cJSON* params = cJSON_IsObject(data) ? cJSON_GetObjectItemCaseSensitive(data, "params") : 0;
-    cJSON* version = root ? cJSON_GetObjectItemCaseSensitive(root, "version") : 0;
-    cJSON* timestamp = root ? cJSON_GetObjectItemCaseSensitive(root, "timestamp") : 0;
-    cJSON* expires = data ? cJSON_GetObjectItemCaseSensitive(data, "expiresAt") : 0;
-    if (cJSON_IsString(version) && strcmp(version->valuestring, "4.0") == 0 &&
-        cJSON_IsString(command) && strcmp(command->valuestring, "sync_state") == 0 &&
-        cJSON_IsString(request_id) && request_id->valuestring[0] != '\0' && cJSON_IsNull(params) &&
-        cJSON_IsNumber(timestamp) && timestamp->valuedouble >= 0 &&
-        timestamp->valuedouble <= 9007199254740991.0 &&
-        timestamp->valuedouble == (double)(uint64_t)timestamp->valuedouble)
-    {
-        if (expires) {
-            CloudMessages_ScheduleSimpleError(g_cloud.topic_control_resp, request_id->valuestring,
-                                               4001U, "sync_state does not use expiresAt");
-            cJSON_Delete(root); return;
-        }
-        /* get_info may already have reached the broker while its modem publish
-         * acknowledgement is still pending. Keep the correlated refresh until
-         * both the response slot and the previous status publish are free. */
-        (void)ABoxCloudService_QueueSyncRequest(&g_cloud.cloud, request_id->valuestring);
-        cJSON_Delete(root);
-        return;
-    }
-    if (root) cJSON_Delete(root);
-    if (RemoteService_HandleControl(payload, (uint16_t)strlen(payload), response, sizeof(g_cloud.tx_payload)))
-        (void)CloudMessages_ScheduleRawResponse(g_cloud.topic_control_resp, response);
-    else APP_LOGW("REMOTE", "invalid or busy chassis control request");
 }
 
 // 按 Topic 分发收到的 MQTT 消息。优先识别时间同步、公共控制和内部维护入口，未知 Topic 不执行动作；解析结果仍须通过各业务门禁。
@@ -379,7 +345,7 @@ void CloudCommands_OnMessage(const char* topic, const char* payload)
     if (!ABoxCloudDispatch_Open(routes, sizeof(routes) / sizeof(routes[0]), topic, payload, &context)) return;
     if (context.route == 1U)
     {
-        handle_public_control(payload);
+        CloudCommands_HandlePublicControl(topic, payload);
         return;
     }
     if (context.route != 2U && context.route != 3U) return;

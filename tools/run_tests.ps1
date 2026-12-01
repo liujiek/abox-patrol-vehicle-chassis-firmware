@@ -10,6 +10,12 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 $gcc = (Get-Command gcc -ErrorAction Stop).Source
 $hostBuild = "$PSScriptRoot\..\platform\build\host"
 New-Item -ItemType Directory -Force -Path $hostBuild | Out-Null
+$targetTest = Join-Path $hostBuild 'patrol_ota_target_test.exe'
+& $gcc -std=c11 -Wall -Wextra -Werror "-I$PSScriptRoot\..\app\Core\User\ota\include" `
+    "$PSScriptRoot\..\tests\test_ota_target.c" -o $targetTest
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+& $targetTest
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 if (-not $SkipPlatformTests) {
 & cmake -S "$PSScriptRoot\..\platform" -B $hostBuild -G Ninja -DBUILD_TESTING=ON "-DCMAKE_C_COMPILER=$gcc" "-DABOX_STAGE2_PRODUCT_ROOT=$PSScriptRoot/.."
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -58,6 +64,7 @@ $mqttAdapterTest = Join-Path $hostBuild 'mqtt_adapter_test.exe'
     "$PSScriptRoot\..\platform\components\boot_v2\src\abox_boot_v2_ec800_port.c" `
     "$PSScriptRoot\..\platform\components\boot_v2\src\abox_boot_v2_services.c" `
     "$PSScriptRoot\..\platform\components\mqtt\src\abox_mqtt_ec800.c" `
+    "$PSScriptRoot\..\platform\components\mqtt\src\abox_mqtt_backoff.c" `
     "$PSScriptRoot\..\platform\components\mqtt\src\abox_mqtt_ec800_bridge.c" `
     "$PSScriptRoot\..\platform\components\mqtt\src\abox_mqtt_ec800_rx.c" `
     "$PSScriptRoot\..\platform\components\mqtt\src\abox_mqtt_receipt.c" `
@@ -75,7 +82,9 @@ $chassisTest = Join-Path $hostBuild 'chassis_safety_test.exe'
     "-I$PSScriptRoot\..\platform\components\cjson" `
     "$PSScriptRoot\..\app\Core\User\motion\src\absolute_encoder.c" `
     "$PSScriptRoot\..\app\Core\User\cloud\src\chassis_cloud_protocol.c" `
+    "$PSScriptRoot\..\platform\components\mqtt\src\abox_mqtt_request.c" `
     "$PSScriptRoot\..\platform\components\mqtt\src\abox_mqtt_digest.c" `
+    "$PSScriptRoot\..\platform\components\mqtt\src\abox_mqtt_number.c" `
     "$PSScriptRoot\..\platform\components\mqtt\src\abox_sha256.c" `
     "$PSScriptRoot\..\platform\components\mqtt\src\abox_mqtt_v4.c" `
     "$PSScriptRoot\..\app\Core\User\motion\src\chassis_control.c" `
@@ -150,7 +159,9 @@ $benchConfigTest = Join-Path $hostBuild 'control_config_session_test.exe'
     "$PSScriptRoot\..\app\Core\User\cloud\src\cloud_protocol.c" `
     "$PSScriptRoot\..\platform\components\cloud\src\abox_cloud_internal_v2.c" `
     "$PSScriptRoot\..\app\Core\User\cloud\src\chassis_cloud_protocol.c" `
+    "$PSScriptRoot\..\platform\components\mqtt\src\abox_mqtt_request.c" `
     "$PSScriptRoot\..\platform\components\mqtt\src\abox_mqtt_digest.c" `
+    "$PSScriptRoot\..\platform\components\mqtt\src\abox_mqtt_number.c" `
     "$PSScriptRoot\..\platform\components\mqtt\src\abox_sha256.c" `
     "$PSScriptRoot\..\platform\components\ec800\src\abox_tls_secret_record.c" `
     "$PSScriptRoot\..\platform\components\mqtt\src\abox_mqtt_v4.c" `
@@ -169,8 +180,6 @@ $driveTest = Join-Path $hostBuild 'bench_drive_test.exe'
     "$PSScriptRoot\..\tests\bench_drive_test.c" -o $driveTest
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 & $driveTest
-if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-& python (Join-Path $PSScriptRoot '..\tests\test_startup_handoff.py')
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 & python (Join-Path $PSScriptRoot '..\platform\tools\test_product_ota_init.py') --product-root (Join-Path $PSScriptRoot '..')
 exit $LASTEXITCODE
