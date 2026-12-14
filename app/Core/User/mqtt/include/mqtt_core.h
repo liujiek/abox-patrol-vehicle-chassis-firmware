@@ -8,6 +8,10 @@
 #include "abox_mqtt_trial.h"
 #include "abox_mqtt_receipt.h"
 
+/* Includes room for the internal get_info envelope and a fully escaped
+ * 63-byte request ID. Public MQTT V4 report limits are independent. */
+#define MQTT_CORE_PUBLISH_CAPACITY 1632U
+
 typedef enum
 {
     MQTT_CORE_ST_IDLE = 0,

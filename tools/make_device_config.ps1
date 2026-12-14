@@ -4,7 +4,7 @@ param(
     [Parameter(Mandatory = $true)] [string] $Output,
     [string] $HostName = '',
     [ValidateRange(0, 65535)] [int] $Port = 0,
-    [string] $OtaOrigin = 'https://ota.zxwl.ntiov.com:20443',
+    [string] $OtaOrigin = 'https://fw.abox.ntiov.com:20443',
     [int] $SteeringCenterCount = 0,
     [uint32] $AbsoluteCenterCount = 0,
     [uint32] $SteeringCountsPerDegreeMilli = 2710800,

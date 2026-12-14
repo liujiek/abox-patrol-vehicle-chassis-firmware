@@ -8,6 +8,7 @@ uint8_t PatrolConfig_CalibrationCompatible(void);
 // 检查单圈编码器标定及中位规格是否就绪。要求已标定、比例兼容且绝对中位符合本产品规格，供正常运动门禁使用。
 uint8_t PatrolConfig_SingleTurnProfileReady(void);
 
+#include "abox_boot_v2_app.h"
 #include "ota_info.h"
 
 #define PATROL_CONFIG_DEFAULT_VID "PATROL-CHASSIS-000"
@@ -22,7 +23,7 @@ uint8_t PatrolConfig_SingleTurnProfileReady(void);
 #define PATROL_CONFIG_DEFAULT_DIAG_HOST "36.153.162.171"
 #define PATROL_CONFIG_DEFAULT_DIAG_PORT 30080U
 #define PATROL_CONFIG_DEFAULT_DIAG_LEVEL 2U
-#define PATROL_CONFIG_DEFAULT_OTA_ORIGIN "https://ota.zxwl.ntiov.com:20443"
+#define PATROL_CONFIG_DEFAULT_OTA_ORIGIN ABOX_BOOT_V2_DEVICE_OTA_ORIGIN
 
 // 构造未标定的 Config V5 安全默认值。填入产品标识、默认通信及转向规格，并计算校验；不自行写 Flash 或启用运动。
 void PatrolConfig_ResetDefault(PatrolRemoteConfigV5_t* cfg);

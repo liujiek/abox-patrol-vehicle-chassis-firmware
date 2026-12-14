@@ -20,7 +20,7 @@ class MqttTrialManagerTests(unittest.TestCase):
                        "-I" + str(ROOT / "shared/include"),
                        "-I" + str(PLATFORM / "components/cjson"),
                        *["-I" + str(PLATFORM / "components" / name / "include")
-                         for name in ("ec800", "core", "cloud", "mqtt")],
+                         for name in ("ec800", "core", "cloud", "mqtt", "boot_v2", "ota")],
                        str(ROOT / "tests/mqtt_trial_manager_test.c"),
                        str(USER / "cloud/src/cloud_protocol.c"),
                        str(USER / "mqtt/src/mqtt_trial_manager.c"),

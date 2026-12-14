@@ -24,7 +24,7 @@ DEFAULT_HOST = ""
 DEFAULT_PORT = 0
 DEFAULT_USERNAME = ""
 DEFAULT_PASSWORD_ENV = "OTA_MQTT_PATROL_CHASSIS_DEVICE_PASSWORD"
-DEFAULT_OTA_ORIGIN = "https://ota.zxwl.ntiov.com:20443"
+DEFAULT_OTA_ORIGIN = "https://fw.abox.ntiov.com:20443"
 VID_RE = re.compile(r"^[A-Za-z0-9._-]{1,31}$")
 
 

@@ -256,6 +256,7 @@ class PatrolScaffoldTests(unittest.TestCase):
         self.assertEqual(details["mqttTlsProfileId"], 0)
         self.assertFalse(details["calibrated"])
         self.assertEqual(details["mqttPort"], 0)
+        self.assertEqual(details["otaOrigin"], "https://fw.abox.ntiov.com:20443")
         self.assertEqual(details["steeringCountsPerDegreeMilli"], 2710800)
 
     def test_config_page_round_trips_wheel_angle_calibration(self):

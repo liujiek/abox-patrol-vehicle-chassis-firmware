@@ -6,7 +6,7 @@
 #include "abox_boot_v2.h"
 #include "abox_boot_v2_app.h"
 #include "abox_boot_v2_services.h"
-#include "abox_boot_v2_ca_pem.h"
+#include "abox_boot_v2_device_ota_ca_pem.h"
 #include "app_log.h"
 #include "app_version.h"
 #include "boot_cfg.h"
@@ -17,6 +17,22 @@
 #include "patrol_ota_target.h"
 
 static ABoxBootV2Ec800Adapter g_adapter;
+
+/* Normalize only the two managed defaults. Keep the Config V5 bytes intact. */
+static const char *download_origin(const char *origin, size_t capacity)
+{
+    static const char previous[] = "https://ota.zxwl.ntiov.com:20443";
+    const char *end = memchr(origin, '\0', capacity);
+    size_t length;
+    if (!end) return NULL;
+    length = (size_t)(end - origin);
+    while (length && origin[length - 1U] == '/') --length;
+    if ((length == sizeof(ABOX_BOOT_V2_DEVICE_OTA_ORIGIN) - 1U &&
+         !memcmp(origin, ABOX_BOOT_V2_DEVICE_OTA_ORIGIN, length)) ||
+        (length == sizeof(previous) - 1U && !memcmp(origin, previous, length)))
+        return ABOX_BOOT_V2_DEVICE_OTA_ORIGIN;
+    return origin;
+}
 
 // 为公共 OTA 适配器提供活动 MQTT client 索引。直接读取运行时的实际索引，避免假设模块永远使用固定 client。
 static uint8_t adapter_mqtt_client_index(void *context)
@@ -58,13 +74,14 @@ void OtaService_Init(Ec800AtCore_t *at)
     port.log = adapter_log;
 
     memset(&config, 0, sizeof(config));
-    config.ota_origin = runtime->ota_origin;
+    config.ota_origin = download_origin(runtime->ota_origin, sizeof(runtime->ota_origin));
     config.revision_product = "patrol_vehicle_chassis";
     config.artifact_name = "patrol_vehicle_chassis_app.bin";
     config.version_prefix = "patrol-chassis-";
     config.running_version = Patrol_AppFwVersion();
-    config.ca_pem = (const uint8_t *)g_ota_ca_pem;
-    config.ca_pem_length = (uint32_t)(sizeof(g_ota_ca_pem) - 1U);
+    config.ca_file = ABOX_BOOT_V2_DEVICE_OTA_CA_FILE;
+    config.ca_pem = (const uint8_t *)g_device_ota_ca_pem;
+    config.ca_pem_length = (uint32_t)(sizeof(g_device_ota_ca_pem) - 1U);
     config.app_start_addr = APP_START_ADDR;
     config.app_size = (uint32_t)(&__app_image_end - (uint8_t *)APP_START_ADDR);
     config.app_max_size = APP_MAX_SIZE;

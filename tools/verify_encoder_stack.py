@@ -19,7 +19,7 @@ def chain(*names):
         raise SystemExit('Missing encoder stack evidence: ' + ', '.join(missing))
     return sum(frames[name] for name in names)
 
-prefix = ('Patrol_EncoderTask', 'ABoxSerialTransaction_Begin')
+prefix = ('Patrol_EncoderTask', 'ABoxSerialTransaction_Begin', 'ABoxSerialTransaction_BeginWithSend')
 cache = (build / 'CMakeCache.txt').read_text(encoding='utf-8')
 target = re.search(r'^ABOX_HARDWARE:[^=]+=(.+)$', cache, re.MULTILINE)
 if not target:
@@ -34,10 +34,11 @@ else:
     raise SystemExit('Unsupported ABOX_HARDWARE: ' + target[1])
 arm = chain(*prefix, 'ABoxUart_StartRx', 'ABoxDmaResource_Claim', 'ABoxCritical_Enter')
 abort = chain(*prefix, 'ABoxUart_AbortRx', 'stop_rx', 'ABoxDmaResource_Release', 'ABoxCritical_Enter')
+flush = chain(*prefix, 'ABoxUart_FlushRx', 'ABoxCritical_Enter')
 init = chain('Patrol_EncoderTask', 'ABoxSerialTransaction_Init', 'ABoxUart_SetEvents', 'ABoxCritical_Enter')
 snapshot = chain('Patrol_EncoderTask', 'PatrolRuntime_BeginEncoderCycle', 'PatrolDiagnostics_Snapshot')
 take = chain('Patrol_EncoderTask', 'ABoxSerialTransaction_Take')
-used = max(send, arm, abort, init, snapshot, take)
+used = max(send, arm, abort, flush, init, snapshot, take)
 source = (Path(__file__).resolve().parents[1] / 'app/Core/User/system/src/patrol_rtos.c').read_text(encoding='utf-8')
 capacity = int(re.search(r'#define PATROL_ENCODER_STACK_WORDS (\d+)U', source)[1]) * 4
 reserve = 256
