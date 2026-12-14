@@ -4,13 +4,18 @@
 
 同事接手所需仓库、环境、构建测试、运动许可排查和现场待办见[项目交接与接手指南](operations/项目交接与接手指南.md)。
 
-## 2026-12-14 双板型 0.2.114 基线
+## 2026-12-14 双板型 0.2.114 正式包
 
-源码版本为 `patrol-chassis-0.2.114`。根目录的 `tools/build_release.ps1` 使用默认的 `platform/` 子模块（`8e27364`），生成 V1/GD32F105 的 `patrol-chassis-0.2.114-v1` 和 V2/STM32F105 的 `patrol-chassis-0.2.114-v2`。
+`tools/build_release.ps1` 从源码提交 `7f2b853e9857fa4047aa9090b625fb52556d20a3` 和默认 `platform/` 子模块 `8e27364b7e45f8d981213e4214d1dcd10199335c` 构建。两套制品在暂存目录校验后由 `tools/artifact_store.py` 整体替换到 `dist/`。
+
+| 板型 | 正式 App 版本 | 制品清单 |
+| --- | --- | --- |
+| V1/GD32F105 | `patrol-chassis-0.2.114-v1` | [V1 清单](../dist/v1/release.manifest.json) |
+| V2/STM32F105 | `patrol-chassis-0.2.114-v2` | [V2 清单](../dist/v2/release.manifest.json) |
 
 编码器在发送完成并清除换向残留后启动接收。入网与 OTA 分别使用专用地址和根证书。旧 Config V5 的托管 OTA 地址在运行时映射到 `fw.abox.ntiov.com:20443`，不改写配置页。自定义 OTA 地址保持原值，服务端证书须由设备 OTA 根信任。
 
-主机回归、双板型 Release 构建、App 镜像中的域名和证书比对、Flash 布局及静态栈预算检查通过。未在设备上验证 RS485 换向、入网、MQTT 或 OTA。
+独立平台 181 项 CTest 通过。巡防默认子模块路径下的 80 项 Python 用例、183 项 CTest、产品 C 夹具和 UART1 循环 DMA 检查通过。双板型 Release 均通过 Flash 布局、编码器及服务栈静态预算和制品校验。两份清单内的 App、Boot 与 Full 长度、CRC32 和 SHA-256 已复算，Full 镜像已核对为对应冻结 Boot 与 App 的拼接。实机 RS485 换向、入网、MQTT 和 OTA 待台架验收。
 
 ## 2026-11-16 公共平台与 App 时钟
 
