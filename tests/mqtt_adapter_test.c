@@ -1,4 +1,7 @@
 #include "mqtt_core.h"
+#ifdef ABOX_MQTT_DEVICE_CA_SUPPORTED
+#include "mqtt_runtime.h"
+#endif
 #include "abox_boot_v2_services.h"
 #include <assert.h>
 #include <stdio.h>
@@ -94,6 +97,16 @@ int main(void)
                                               MQTT_Core_Bridge(), &ota_port));
     assert(ota_port.tick_ms(ota_port.context) == now_ms);
     assert(ota_port.transfer_buffer && ota_port.transfer_buffer_size >= 1024U);
+#ifdef ABOX_MQTT_DEVICE_CA_SUPPORTED
+    ABoxMqttConfig cert = config;
+    cert.host = "zxwl.ntiov.com";
+    cert.tls_enabled = 1U;
+    assert(MQTT_Core_ApplyRuntimeConfig(&cert));
+    assert(MQTT_Core_Bridge()->transport.config.ca_retry_context == PATROL_MQTT_TLS_CONTEXT);
+    cert.host = "mqtt-device.zxwl.ntiov.com";
+    assert(MQTT_Core_ApplyRuntimeConfig(&cert));
+    assert(MQTT_Core_Bridge()->transport.config.ca_retry_context == 0U);
+#endif
     assert(MQTT_Core_ApplyRuntimeConfig(&config));
     MQTT_Core_SetSecurityReady(1U);
     MQTT_Core_SetPaused(0U);

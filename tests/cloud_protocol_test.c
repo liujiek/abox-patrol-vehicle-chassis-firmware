@@ -118,6 +118,16 @@ int main(void)
     static const char oversized_prefix[] = "{\"requestId\":\"req-big\",\"padding\":\"";
 
     if (!expect_status("get_info", get_info, 0U, CLOUD_PROTOCOL_OK, CLOUD_PROTOCOL_ACTION_GET_INFO, "req-1")) return 1;
+    {
+        static const char mqtt_info[] =
+            "{\"version\":\"2.0\",\"data\":{\"requestId\":\"req-mqtt\","
+            "\"command\":\"internal_config\",\"params\":{\"action\":\"get_info\",\"view\":\"mqtt\"}}}";
+        CloudProtocolRequest_t request;
+        if (CloudProtocol_Parse(mqtt_info, sizeof(mqtt_info) - 1U, 0U, &request) != CLOUD_PROTOCOL_OK ||
+            request.action != CLOUD_PROTOCOL_ACTION_GET_INFO || !request.mqtt_info_only) return 1;
+        if (CloudProtocol_Parse(get_info, sizeof(get_info) - 1U, 0U, &request) != CLOUD_PROTOCOL_OK ||
+            request.mqtt_info_only) return 1;
+    }
     if (!expect_status("get_can_diag", can_diag, 0U, CLOUD_PROTOCOL_OK, CLOUD_PROTOCOL_ACTION_GET_CAN_DIAG, "req-can")) return 1;
     if (!expect_status("get_calibration", get_calibration, 0U, CLOUD_PROTOCOL_OK,
                        CLOUD_PROTOCOL_ACTION_GET_CALIBRATION, "req-cal-get")) return 1;
@@ -200,6 +210,20 @@ int main(void)
             strcmp(request.mqtt_password, "test-pass") != 0) return 1;
     }
 
+    {
+        const char command[] =
+            "{\"version\":\"2.0\",\"timestamp\":0,\"data\":{\"requestId\":\"cert-1\","
+            "\"command\":\"internal_config\",\"params\":{\"action\":\"set_mqtt\",\"mqttCaProfile\":\"broker-rsa-v1\","
+            "\"host\":\"mqtt-device.zxwl.ntiov.com\",\"port\":19688,\"tlsEnabled\":true,\"tlsProfileId\":0}}}";
+        CloudProtocolRequest_t request;
+#ifdef ABOX_MQTT_DEVICE_CA_SUPPORTED
+        if (CloudProtocol_Parse(command, sizeof(command)-1, 0U, &request) != CLOUD_PROTOCOL_OK ||
+            !request.mqtt_device_ca || request.mqtt_vid[0] || request.mqtt_username[0] || request.mqtt_password[0] ||
+            strcmp(request.mqtt_host,"mqtt-device.zxwl.ntiov.com") || request.mqtt_port != 19688) return 1;
+#else
+        if (CloudProtocol_Parse(command, sizeof(command)-1, 0U, &request) != CLOUD_PROTOCOL_INVALID) return 1;
+#endif
+    }
     {
         char vid[34], json[512]; CloudProtocolRequest_t request;
         const char *invalid[] = {"", "bad.id", "bad/id", "bad+id", "bad id", "中"};

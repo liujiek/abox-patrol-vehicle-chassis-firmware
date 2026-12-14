@@ -29,6 +29,8 @@ python tools/clean_workspace.py --build
 
 候选分别写入 `out/candidates/bench-steering/`、`out/candidates/bench-drive/`，在线调试包写入 `out/debug/online/`，日志写入 `out/logs/`。正式打包通过 `tools/build_release.ps1` 在暂存目录校验后整体替换 `dist/`；发布脚本不发起 OTA。清理命令默认只预览，显式加 `--apply` 才执行。
 
+正常发布的 App 版本以 `-v1`（GD32）或 `-v2`（STM32）结尾。运行 `patrol-chassis-0.2.32` 或 `patrol-chassis-0.2.105` 的 STM32 设备只接收纯数字目标版本。确认设备 OTA 就绪后，用 `tools/build_release.ps1 -VersionScheme LegacyNumericV2` 生成并安装同板型过渡版，再升级到 `-v2`。过渡包的 V1 镜像使用 `-gd`。
+
 只改产品代码且当前固定平台提交已通过公共测试时，可用 `./tools/run_tests.ps1 -SkipPlatformTests` 执行产品回归；平台代码或子模块版本变化时须运行上面的完整入口。
 
 ## 文档入口

@@ -5,6 +5,8 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
+USER = ROOT / "app/Core/User"
+PLATFORM = ROOT / "platform"
 
 
 class MqttTrialManagerTests(unittest.TestCase):
@@ -12,21 +14,25 @@ class MqttTrialManagerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             exe = Path(directory) / "mqtt_trial_manager_test.exe"
             command = [shutil.which("gcc"), "-std=c11", "-Wall", "-Wextra", "-Werror",
-                       "-I" + str(ROOT / "tests/mqtt_trial_stubs"),
-                       "-I" + str(ROOT / "app/Core/User/mqtt/include"),
-                       "-I" + str(ROOT / "app/Core/User/system/include"),
+                       "-DABOX_MQTT_DEVICE_CA_SUPPORTED=1",
+                       *["-I" + str(path) for path in sorted(USER.glob("*/include"))],
+                       "-I" + str(USER / "cloud/private"),
                        "-I" + str(ROOT / "shared/include"),
-                       "-I" + str(ROOT / "platform/components/ec800/include"),
-                       "-I" + str(ROOT / "platform/components/core/include"),
-                       "-I" + str(ROOT / "platform/components/cloud/include"),
-                       "-I" + str(ROOT / "platform/components/mqtt/include"),
+                       "-I" + str(PLATFORM / "components/cjson"),
+                       *["-I" + str(PLATFORM / "components" / name / "include")
+                         for name in ("ec800", "core", "cloud", "mqtt")],
                        str(ROOT / "tests/mqtt_trial_manager_test.c"),
-                str(ROOT / "platform/components/ec800/src/abox_tls_secret_record.c"),
-                       str(ROOT / "app/Core/User/mqtt/src/mqtt_trial_manager.c"),
-                       str(ROOT / "platform/components/mqtt/src/abox_mqtt_trial.c"),
-                       str(ROOT / "platform/components/mqtt/src/abox_mqtt_trial_executor.c"),
-                       str(ROOT / "platform/components/core/src/abox_config_store.c"),
-                       str(ROOT / "platform/components/cloud/src/abox_maintenance_service.c"),
+                       str(USER / "cloud/src/cloud_protocol.c"),
+                       str(USER / "mqtt/src/mqtt_trial_manager.c"),
+                       str(PLATFORM / "components/ec800/src/abox_tls_secret_record.c"),
+                       str(PLATFORM / "components/mqtt/src/abox_mqtt_trial.c"),
+                       str(PLATFORM / "components/mqtt/src/abox_mqtt_trial_executor.c"),
+                       str(PLATFORM / "components/mqtt/src/abox_mqtt_v4.c"),
+                       str(PLATFORM / "components/core/src/abox_config_store.c"),
+                       str(PLATFORM / "components/cloud/src/abox_maintenance_service.c"),
+                       str(PLATFORM / "components/cloud/src/abox_cloud_internal_v2.c"),
+                       str(PLATFORM / "components/cloud/src/abox_cloud_dispatch.c"),
+                       str(PLATFORM / "components/cjson/cJSON.c"),
                        "-o", str(exe)]
             built = subprocess.run(command, capture_output=True, text=True)
             self.assertEqual(built.returncode, 0, built.stdout + built.stderr)

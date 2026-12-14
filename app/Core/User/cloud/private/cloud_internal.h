@@ -142,7 +142,7 @@ uint8_t CloudMessages_ScheduleRawResponse(const char* topic, const char* payload
 // 构造公共同步请求对应的响应任务。通过统一公共协议字段和可信时间生成载荷，最终是否发送由 CloudTx 跟踪回执。
 uint8_t CloudMessages_ScheduleSyncResponse(const char* request_id);
 // 格式化内部设备信息结果对象。汇总固件、配置、Boot 与运行诊断，使用受限输出缓冲区，不触发硬件动作。
-void CloudMessages_BuildInfoResult(char* output, uint16_t size);
+void CloudMessages_BuildInfoResult(char* output, uint16_t size, uint8_t mqtt_only);
 // 构造公共 MQTT 心跳消息。使用产品身份及公共字段语义，不在公共接口中写入内部控制过程记录。
 uint8_t CloudMessages_BuildHeartbeat(char* output, uint16_t size);
 // 构造产品公共能力清单消息。从正式产品注册表声明能力及版本语义，构造成功不意味着所有能力已通过实车测试。

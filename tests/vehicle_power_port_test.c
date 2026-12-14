@@ -31,8 +31,15 @@ static uint32_t enter(void *context) { (void)context; return 0; }
 static void leave(void *context, uint32_t key) { (void)context; (void)key; }
 const ABoxBoardIoPort *ABoxBoardIo_HardwarePort(void)
 {
-    static const ABoxBoardIoPort port = {0, prepare, write_output, read_output,
-                                         read_input, write_led, enter, leave, 0, 0};
+    static const ABoxBoardIoPort port = {
+        .prepare = prepare,
+        .write_output = write_output,
+        .read_output = read_output,
+        .read_input = read_input,
+        .write_led = write_led,
+        .enter_critical = enter,
+        .exit_critical = leave,
+    };
     return &port;
 }
 int main(void)

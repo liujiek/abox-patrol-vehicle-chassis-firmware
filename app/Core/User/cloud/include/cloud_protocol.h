@@ -58,6 +58,8 @@ typedef struct {
     ABoxTlsCredentials mqtt_psk;
     uint8_t mqtt_tls_enabled;
     uint8_t mqtt_tls_profile_id;
+    uint8_t mqtt_device_ca;
+    uint8_t mqtt_info_only;
     char center_session_id[40];
     int16_t center_delta_mdeg;
 } CloudProtocolRequest_t;

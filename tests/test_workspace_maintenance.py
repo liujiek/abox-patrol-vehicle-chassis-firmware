@@ -73,11 +73,12 @@ def gd_frozen_boot(path: Path) -> None:
     (path / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
 
 
-def release_pair(path: Path) -> None:
+def release_pair(path: Path, v1_suffix: str = "-v1", v2_suffix: str = "-v2") -> None:
     platform = Path(__file__).resolve().parents[1] / "platform/targets"
+    base_version = "patrol-chassis-0.2.16"
     for board, target, mcu, version, boot_version, hardware in (
-        ("v1", "gd32f105_abox_boot", "GD32F105RCT6", "patrol-chassis-0.2.16-gd", "abox-boot-2.3.0-gd", "gd32f105_ec800_v1"),
-        ("v2", "stm32f105_abox_boot", "STM32F105RCT6", "patrol-chassis-0.2.16-st", "abox-boot-2.3.0", "stm32f105_ec800_v1"),
+        ("v1", "gd32f105_abox_boot", "GD32F105RCT6", base_version + v1_suffix, "abox-boot-2.3.0-gd", "gd32f105_ec800_v1"),
+        ("v2", "stm32f105_abox_boot", "STM32F105RCT6", base_version + v2_suffix, "abox-boot-2.3.0", "stm32f105_ec800_v1"),
     ):
         variant = path / board
         variant.mkdir(parents=True)
@@ -169,6 +170,18 @@ class WorkspaceMaintenanceTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             store.publish(self.root, stage, "dist")
         self.assertEqual(baseline, {p.relative_to(target).as_posix(): store.digest(p) for p in target.rglob("*") if p.is_file()})
+
+    def test_release_pair_preserves_legacy_transition_formats(self):
+        for suffix in ("-st", ""):
+            with self.subTest(stm32_suffix=suffix):
+                pair = self.root / ("transition" + suffix)
+                release_pair(pair, "-gd", suffix)
+                store.validate_release_pair(pair)
+
+        mixed = self.root / "mixed"
+        release_pair(mixed, "-v1", "")
+        with self.assertRaisesRegex(ValueError, "board versions do not match"):
+            store.validate_release_pair(mixed)
 
     def test_release_pair_rejects_wrong_board_boot_and_keeps_previous_release(self):
         stage = self.root / "stage"

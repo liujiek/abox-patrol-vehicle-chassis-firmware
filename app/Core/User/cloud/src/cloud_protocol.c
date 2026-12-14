@@ -6,6 +6,9 @@
 
 #include "cJSON.h"
 #include "abox_cloud_internal_v2.h"
+#ifdef ABOX_MQTT_DEVICE_CA_SUPPORTED
+#include "mqtt_runtime.h"
+#endif
 
 // 检查固件版本文本是否可用于内部 OTA 请求。限制字符与长度，避免版本标识带入无效控制字符或不支持的格式。
 static uint8_t version_valid(const char* value)
@@ -18,7 +21,8 @@ static uint8_t version_valid(const char* value)
         if (ch == '\0') return i > sizeof(prefix) + 1U;
         if (ch == '-') return i > sizeof(prefix) + 1U &&
             i + 3U < CLOUD_PROTOCOL_OTA_VERSION_SIZE &&
-            (strcmp(value + i, "-gd") == 0 || strcmp(value + i, "-st") == 0);
+            (strcmp(value + i, "-v1") == 0 || strcmp(value + i, "-v2") == 0 ||
+             strcmp(value + i, "-gd") == 0 || strcmp(value + i, "-st") == 0);
         if (!((ch >= '0' && ch <= '9') || ch == '.')) return 0U;
     }
     return 0U;
@@ -122,7 +126,12 @@ CloudProtocolStatus_t CloudProtocol_Parse(const char* payload, uint16_t length, 
     if (strcmp(command->valuestring, "internal_config") != 0) goto done;
     action = cJSON_GetObjectItemCaseSensitive(params, "action");
     if (!cJSON_IsString(action)) goto done;
-    if (strcmp(action->valuestring, "get_info") == 0) request->action = CLOUD_PROTOCOL_ACTION_GET_INFO;
+    if (strcmp(action->valuestring, "get_info") == 0)
+    {
+        const cJSON* view = cJSON_GetObjectItemCaseSensitive(params, "view");
+        request->action = CLOUD_PROTOCOL_ACTION_GET_INFO;
+        request->mqtt_info_only = cJSON_IsString(view) && strcmp(view->valuestring, "mqtt") == 0;
+    }
     else if (strcmp(action->valuestring, "get_can_diag") == 0) request->action = CLOUD_PROTOCOL_ACTION_GET_CAN_DIAG;
     else if (strcmp(action->valuestring, "get_calibration") == 0)
         request->action = CLOUD_PROTOCOL_ACTION_GET_CALIBRATION;
@@ -206,15 +215,25 @@ CloudProtocolStatus_t CloudProtocol_Parse(const char* payload, uint16_t length, 
     else if (strcmp(action->valuestring, "set_mqtt") == 0)
     {
         ABoxCloudMqttTlsCandidate candidate;
-        if (!ABoxCloudInternalV2_MqttTlsCandidate(params, &candidate) ||
-            strlen(candidate.vid) >= sizeof(request->mqtt_vid) ||
-            strlen(candidate.host) >= sizeof(request->mqtt_host) ||
-            strlen(candidate.username) >= sizeof(request->mqtt_username) ||
-            strlen(candidate.password) >= sizeof(request->mqtt_password)) goto done;
-        strcpy(request->mqtt_vid, candidate.vid);
+        if (cJSON_GetObjectItemCaseSensitive(params, "mqttCaProfile")) {
+#ifdef ABOX_MQTT_DEVICE_CA_SUPPORTED
+            if (!ABoxCloudInternalV2_DeviceCaCandidate(params, &candidate) ||
+                candidate.tls_profile_id != PATROL_MQTT_TLS_PROFILE_DEFAULT) goto done;
+            request->mqtt_device_ca = 1U;
+#else
+            goto done;
+#endif
+        } else if (!ABoxCloudInternalV2_MqttTlsCandidate(params, &candidate)) goto done;
+        if (strlen(candidate.host) >= sizeof(request->mqtt_host)) goto done;
+        if (candidate.vid) {
+            if (strlen(candidate.vid) >= sizeof(request->mqtt_vid) ||
+                strlen(candidate.username) >= sizeof(request->mqtt_username) ||
+                strlen(candidate.password) >= sizeof(request->mqtt_password)) goto done;
+            strcpy(request->mqtt_vid, candidate.vid);
+            strcpy(request->mqtt_username, candidate.username);
+            strcpy(request->mqtt_password, candidate.password);
+        }
         strcpy(request->mqtt_host, candidate.host);
-        strcpy(request->mqtt_username, candidate.username);
-        strcpy(request->mqtt_password, candidate.password);
         request->mqtt_port = candidate.port;
         request->mqtt_tls_enabled = 1U;
         request->mqtt_tls_profile_id = candidate.tls_profile_id;

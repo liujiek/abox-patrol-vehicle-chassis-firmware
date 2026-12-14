@@ -24,11 +24,20 @@ class MqttRuntimeTests(unittest.TestCase):
                 ROOT / "platform/components/ec800/src/abox_ec800_tls.c",
                 ROOT / "platform/components/mqtt/src/abox_mqtt_tls.c",
             ]
-            command = [shutil.which("gcc"), "-std=c11", "-Wall", "-Wextra", "-Werror",
+            feature = []
+            if (ROOT / "platform/components/ec800/include/abox_mqtt_device_ca.h").is_file():
+                feature = ["-DABOX_MQTT_DEVICE_CA_SUPPORTED=1"]
+                sources.extend([
+                    ROOT / "platform/components/ec800/src/abox_ec800_cert_clock.c",
+                    ROOT / "platform/components/core/src/abox_clock.c",
+                ])
+            command = [shutil.which("gcc"), *feature, "-std=c11", "-Wall", "-Wextra", "-Werror",
                        "-I" + str(ROOT / "tests/mqtt_runtime_stubs"),
                        "-I" + str(ROOT / "app/Core/User/mqtt/include"),
+                       "-I" + str(ROOT / "app/Core/User/cloud/include"),
                        "-I" + str(ROOT / "platform/components/ec800/include"),
                        "-I" + str(ROOT / "platform/components/mqtt/include"),
+                       "-I" + str(ROOT / "platform/components/core/include"),
                        *map(str, sources), "-o", str(exe)]
             result = subprocess.run(command, capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

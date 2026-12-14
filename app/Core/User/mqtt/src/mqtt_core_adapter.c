@@ -1,6 +1,10 @@
 #include "mqtt_core.h"
+#include "mqtt_runtime.h"
 
 #include "abox_mqtt_ec800_bridge.h"
+#ifdef ABOX_MQTT_DEVICE_CA_SUPPORTED
+#include "abox_mqtt_device_ca.h"
+#endif
 #include "app_log.h"
 #include "main.h"
 #include <string.h>
@@ -221,6 +225,13 @@ uint8_t MQTT_Core_ApplyRuntimeConfig(const ABoxMqttConfig *config)
                            config->username, config->password);
     g_config.client_idx = config->tls_enabled ? 1U : 0U;
     build_config(&transport_config);
+    if (config->tls_enabled && config->tls_credentials.mode == ABOX_TLS_AUTH_CA) {
+#ifdef ABOX_MQTT_DEVICE_CA_SUPPORTED
+        /* The device profile pins C02F before QMTOPEN. */
+        if (!ABoxMqttDeviceCa_IsHost(config->host))
+#endif
+            transport_config.ca_retry_context = PATROL_MQTT_TLS_CONTEXT;
+    }
     return (uint8_t)ABoxMqttEc800Bridge_Configure(&g_bridge,
                                                     &transport_config);
 }

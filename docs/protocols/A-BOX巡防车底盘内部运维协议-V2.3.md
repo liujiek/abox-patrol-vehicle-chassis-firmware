@@ -104,7 +104,11 @@ V2.3 是本文档修订号；内部报文顶层 `version` 仍为字符串 `"2.0"
 
 **用途、请求参数与结果**
 
-只读当前快照；除 `action` 外无额外请求字段。
+只读当前快照。可选 String 类型的 `params.view` 取 `mqtt` 时，仅返回
+`vid`、`fwVersion`、`otaBusy`、`mqttHost`、`mqttPort`、`mqttUsername`、
+`mqttTls`、`mqttTlsActive`、`mqttTlsProfileId`、`mqttAuthMode`、
+`trustedTime`、`powerOutputOn` 和 `maintenanceProtocols`。支持设备专用根时另返回
+`mqttCaProfile="broker-rsa-v1"`。省略 `view` 或使用其他值时返回完整快照。
 
 `get_info` 返回当前信息快照。字段按路径逐项列出，均在 `result` 中；未读到的 Boot 描述符以 `bootDescriptorValid=false` 和空版本表示，不能把默认数值理解为已确认状态。
 
@@ -498,6 +502,12 @@ V2.3 是本文档修订号；内部报文顶层 `version` 仍为字符串 `"2.0"
 | `params.password` | String | 是 | 1～63 个可打印 ASCII 字符，不含引号或反斜杠。 |
 | `params.tlsEnabled` | Boolean | 是 | 是否使用 TLS。 |
 | `params.tlsProfileId` | Integer | 是 | `0..255`。 |
+
+设备专用 CA 迁移在 `set_mqtt` 中显式传 `params.mqttCaProfile="broker-rsa-v1"`，
+并传 `host="mqtt-device.zxwl.ntiov.com"`。若 `get_info` 的 `data.result.mqttDeviceCaHost` 为字符串 `"abox-mqtt.zxwl.ntiov.com"`，也可提交该域名。两种域名均要求 `port=19688`、`tlsEnabled=true`、
+`tlsProfileId=0`。该动作沿用已保存的 VID、用户名及密码。三个身份字段可同时省略，
+也可同时提供当前值。现有连接须已使用 TLS。提交后使用新的 requestId 调用
+`get_info` 的 `mqtt` 视图，核对持久端点和活动 TLS。
 
 **响应结果、特殊错误及执行规则**
 

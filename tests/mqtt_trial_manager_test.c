@@ -5,6 +5,8 @@
 #include "mqtt_trial_persistent.h"
 #include "mqtt_runtime.h"
 #include "mqtt_core.h"
+#include "abox_mqtt_device_ca.h"
+#include "../app/Core/User/cloud/src/cloud_commands.c"
 
 static ABoxMqttConfig active = {"plain", 19683, "u", "p", 0, 0, {0}};
 static ABoxMqttConfig staged;
@@ -66,6 +68,70 @@ void MqttRuntime_BlockForRestoreFailure(void) { assert(0); }
 uint8_t MQTT_Core_IsReady(void) { return 1; }
 uint32_t MQTT_Core_GetPubOkSeq(void) { return pub_sequence; }
 
+CloudContext g_cloud;
+static uint16_t response_code;
+static const char *response_message;
+uint32_t CloudPort_Now(void) { return 1200U; }
+uint8_t BootState_Load(BootStateRecord_t *state) { (void)state; return 0U; }
+uint8_t OtaService_IsBusy(void) { return 0U; }
+int TimeSync_OnMessage(const char *topic, const char *payload) { (void)topic; (void)payload; return 0; }
+uint8_t MqttRuntime_ActiveTls(void) { return active.tls_enabled; }
+void AppLog_Printf(AppLogLevel_t level, const char *tag, const char *format, ...)
+{ (void)level; (void)tag; (void)format; }
+void CloudMessages_CopyString(char *dst, uint16_t size, const char *src)
+{ (void)snprintf(dst, size, "%s", src); }
+uint8_t CloudMessages_ScheduleResponse(const char *topic, const char *id, uint16_t code,
+    const char *message, const char *result, uint8_t reboot)
+{
+    (void)topic; (void)result;
+    assert(!strcmp(id, "ca-rename") && !reboot);
+    response_code = code;
+    response_message = message;
+    return 1U;
+}
+void CloudMessages_ScheduleSimpleError(const char *topic, const char *id, uint16_t code, const char *message)
+{ (void)CloudMessages_ScheduleResponse(topic, id, code, message, NULL, 0U); }
+
+/* The config dispatcher also links unrelated maintenance handlers. */
+int ABoxCloudService_QueueResponse(ABoxCloudService *service, const char *id, int sync_state)
+{ (void)service; (void)id; (void)sync_state; assert(0); return 0; }
+void CloudCommands_HandlePublicControl(const char *topic, const char *payload)
+{ (void)topic; (void)payload; assert(0); }
+const char *Patrol_AppFwVersion(void) { assert(0); return NULL; }
+uint8_t OtaService_IsReady(void) { assert(0); return 0U; }
+uint8_t OtaService_Start(const CloudProtocolRequest_t *request) { (void)request; assert(0); return 0U; }
+uint32_t OtaService_LastError(void) { assert(0); return 0U; }
+void CloudMessages_BuildInfoResult(char *out, uint16_t size, uint8_t mqtt_only)
+{ (void)out; (void)size; (void)mqtt_only; assert(0); }
+void CloudMessages_BuildCalibrationResult(char *out, uint16_t size) { (void)out; (void)size; assert(0); }
+void CloudMessages_PrepareLogSnapshot(const char *id) { (void)id; assert(0); }
+uint32_t AppLog_GetMqttDroppedCount(void) { assert(0); return 0; }
+void PatrolRuntime_GetDiagnostics(PatrolDiagnosticsSnapshot *snapshot) { (void)snapshot; assert(0); }
+uint8_t PatrolDiagnostics_FormatCanJson(const PatrolDiagnosticsSnapshot *snapshot,
+    uint8_t off, uint8_t active_off, uint32_t overflow, uint32_t can1, uint32_t can2, char *out, uint16_t size)
+{
+    (void)snapshot; (void)off; (void)active_off; (void)overflow;
+    (void)can1; (void)can2; (void)out; (void)size; assert(0); return 0U;
+}
+uint8_t PatrolRtos_CanBusOff(void) { assert(0); return 0U; }
+uint8_t PatrolRtos_CanBusOffActive(void) { assert(0); return 0U; }
+uint32_t PatrolRtos_CanRxOverflowCount(void) { assert(0); return 0U; }
+uint32_t PatrolRtos_CanRawRxCount(uint8_t bus) { (void)bus; assert(0); return 0U; }
+uint8_t PatrolRuntime_ResetFault(void) { assert(0); return 0U; }
+int PatrolPowerLedger_StorageBusy(void) { assert(0); return 0; }
+uint8_t CenterCalibration_Start(void) { assert(0); return 0U; }
+uint8_t CenterCalibration_KeepAlive(const char *id) { (void)id; assert(0); return 0U; }
+uint8_t CenterCalibration_Jog(const char *id, int16_t delta)
+{ (void)id; (void)delta; assert(0); return 0U; }
+uint8_t CenterCalibration_Commit(const char *id) { (void)id; assert(0); return 0U; }
+uint8_t CenterCalibration_Cancel(const char *id) { (void)id; assert(0); return 0U; }
+uint8_t CenterCalibration_Format(char *out, uint16_t size) { (void)out; (void)size; assert(0); return 0U; }
+uint8_t CenterCalibration_FormatDiagnostics(char *out, uint16_t size)
+{ (void)out; (void)size; assert(0); return 0U; }
+uint8_t RemoteService_FormatNetworkState(char *out, uint16_t size) { (void)out; (void)size; assert(0); return 0U; }
+uint8_t MqttRuntime_ActiveClient(void) { assert(0); return 0U; }
+uint8_t MqttRuntime_ActiveContext(void) { assert(0); return 0U; }
+
 static void to_verifying(uint32_t now)
 {
     MqttTrialManager_Accepted(now);
@@ -78,6 +144,118 @@ static void to_verifying(uint32_t now)
     MqttTrialManager_OnRuntimeState(ABOX_MQTT_RUNTIME_READY, now+3);
     assert(MqttTrialManager_State() == ABOX_MQTT_TRIAL_VERIFYING);
 }
+
+static CloudProtocolRequest_t device_ca_vid_request(void)
+{
+    memset(&g_cloud, 0, sizeof(g_cloud));
+    strcpy(g_cloud.topic_config_cmd, "/test/config");
+    persisted = (PatrolRemoteConfigV5_t){0};
+    strcpy(persisted.vid, "PATROL-OLD");
+    strcpy(persisted.mqtt_host, ABOX_MQTT_DEVICE_PRIMARY_HOST);
+    strcpy(persisted.mqtt_username, "fixture-user");
+    strcpy(persisted.mqtt_password, "fixture-pass");
+    persisted.mqtt_port = ABOX_MQTT_DEVICE_PORT;
+    persisted.mqtt_tls_enabled = 1U;
+    persisted.mqtt_tls_profile_id = PATROL_MQTT_TLS_PROFILE_DEFAULT;
+    flash_config = persisted;
+    persisted_credentials = (ABoxTlsCredentials){.mode = ABOX_TLS_AUTH_CA};
+    flash_credentials = persisted_credentials;
+    assert(PatrolMqttConfig_FromV5(&persisted, &active));
+    strcpy(identity, persisted.vid);
+    response_code = 0U;
+    MqttTrialManager_Init();
+
+    CloudProtocolRequest_t request = {.action = CLOUD_PROTOCOL_ACTION_SET_MQTT};
+    strcpy(request.request_id, "ca-rename");
+    strcpy(request.mqtt_vid, "PATROL-RENAMED");
+    strcpy(request.mqtt_host, persisted.mqtt_host);
+    strcpy(request.mqtt_username, persisted.mqtt_username);
+    strcpy(request.mqtt_password, persisted.mqtt_password);
+    request.mqtt_port = persisted.mqtt_port;
+    request.mqtt_device_ca = request.mqtt_tls_enabled = 1U;
+    request.mqtt_tls_profile_id = persisted.mqtt_tls_profile_id;
+    return request;
+}
+
+static void test_device_ca_vid_trial(int fail_write)
+{
+    CloudProtocolRequest_t request = device_ca_vid_request();
+    PatrolRemoteConfigV5_t expected = persisted;
+    unsigned writes_before = saves;
+    char payload[512];
+    int length = snprintf(payload, sizeof(payload),
+        "{\"version\":\"2.0\",\"timestamp\":1,\"data\":{\"requestId\":\"%s\","
+        "\"command\":\"internal_config\",\"params\":{\"action\":\"set_mqtt\","
+        "\"mqttCaProfile\":\"" ABOX_MQTT_DEVICE_CA_PROFILE "\",\"vid\":\"%s\",\"host\":\"%s\",\"port\":%u,"
+        "\"username\":\"%s\",\"password\":\"%s\",\"tlsEnabled\":true,\"tlsProfileId\":%u}}}",
+        request.request_id, request.mqtt_vid, request.mqtt_host, request.mqtt_port,
+        request.mqtt_username, request.mqtt_password, request.mqtt_tls_profile_id);
+    assert(length > 0 && (size_t)length < sizeof(payload));
+    CloudCommands_OnMessage(g_cloud.topic_config_cmd, payload);
+    assert(response_code == 202U && !strcmp(response_message, "MQTT_CANDIDATE_TESTING"));
+    assert(MqttTrialManager_State() == ABOX_MQTT_TRIAL_WAIT_ACCEPT);
+    assert(saves == writes_before && !strcmp(identity, "PATROL-OLD"));
+    assert(staged.tls_credentials.mode == ABOX_TLS_AUTH_CA);
+    assert(!strcmp(staged.host, expected.mqtt_host) && staged.port == expected.mqtt_port);
+    assert(!strcmp(staged.username, expected.mqtt_username) && !strcmp(staged.password, expected.mqtt_password));
+
+    to_verifying(1200U);
+    assert(!strcmp(identity, "PATROL-RENAMED") && !strcmp(flash_config.vid, "PATROL-OLD"));
+    MqttTrialManager_OnHeartbeatProof(pub_sequence, 1204U);
+    assert(MqttTrialManager_State() == ABOX_MQTT_TRIAL_VERIFYING && saves == writes_before);
+    MqttTrialManager_OnHeartbeatProof(++pub_sequence, 1205U);
+    fail_save = fail_write;
+    MqttTrialManager_Poll(1206U);
+    if (fail_write) {
+        assert(MqttTrialManager_State() == ABOX_MQTT_TRIAL_RESTORING);
+        MqttTrialManager_Poll(1207U);
+        assert(!strcmp(identity, "PATROL-OLD") && active.tls_credentials.mode == ABOX_TLS_AUTH_CA);
+        MqttTrialManager_OnHeartbeatProof(++pub_sequence, 1208U);
+        assert(MqttTrialManager_State() == ABOX_MQTT_TRIAL_FAILED && saves == writes_before + 2U);
+    } else {
+        assert(MqttTrialManager_State() == ABOX_MQTT_TRIAL_COMMITTED && saves == writes_before + 1U);
+        strcpy(expected.vid, request.mqtt_vid);
+    }
+    assert(!memcmp(&flash_config, &expected, sizeof(expected)));
+    assert(!memcmp(&persisted, &expected, sizeof(expected)) && flash_credentials.mode == ABOX_TLS_AUTH_CA);
+}
+
+static void expect_device_ca_vid_rejected(const CloudProtocolRequest_t *request)
+{
+    unsigned stages_before = stages, writes_before = saves;
+    handle_config_request(request);
+    assert(response_code == 409U && !strcmp(response_message, "MQTT_IDENTITY_MISMATCH"));
+    assert(MqttTrialManager_State() == ABOX_MQTT_TRIAL_IDLE && stages == stages_before && saves == writes_before);
+    assert(!strcmp(identity, "PATROL-OLD") && !strcmp(persisted.vid, identity));
+}
+
+static void test_device_ca_vid_rejections(void)
+{
+    CloudProtocolRequest_t request = device_ca_vid_request();
+    active.tls_credentials.mode = ABOX_TLS_AUTH_PSK;
+    expect_device_ca_vid_rejected(&request);
+    request = device_ca_vid_request();
+    persisted_credentials.mode = ABOX_TLS_AUTH_PSK;
+    expect_device_ca_vid_rejected(&request);
+    request = device_ca_vid_request();
+    persisted.mqtt_tls_enabled = 0U;
+    expect_device_ca_vid_rejected(&request);
+
+    request = device_ca_vid_request();
+    strcpy(request.mqtt_host, ABOX_MQTT_DEVICE_HOST);
+    expect_device_ca_vid_rejected(&request);
+    request = device_ca_vid_request();
+    --persisted.mqtt_port;
+    active.port = persisted.mqtt_port;
+    expect_device_ca_vid_rejected(&request);
+    request = device_ca_vid_request();
+    strcpy(request.mqtt_username, "different-user");
+    expect_device_ca_vid_rejected(&request);
+    request = device_ca_vid_request();
+    strcpy(request.mqtt_password, "different-password");
+    expect_device_ca_vid_rejected(&request);
+}
+
 int main(void)
 {
     ABoxMqttConfig tls = {"tls", 19688, "u", "p", 1, 0, {0}};
@@ -219,6 +397,26 @@ int main(void)
     fail_save=1; MqttTrialManager_Poll(905);
     assert(MqttTrialManager_State()==ABOX_MQTT_TRIAL_RESTORING);
     assert(persisted_credentials.generation==1 && flash_credentials.generation==1);
+    /* Migrate an enrolled PSK device using the existing trial proof and account. */
+    const ABoxTlsCredentials ca = {.mode=ABOX_TLS_AUTH_CA};
+    const PatrolRemoteConfigV5_t previous = persisted;
+    candidate = persisted;
+    strcpy(candidate.mqtt_host, "mqtt-device.zxwl.ntiov.com");
+    candidate.mqtt_port = 19688;
+    MqttTrialManager_Init();
+    assert(MqttTrialManager_StagePersistentPsk(&candidate,&ca,42,1000));
+    to_verifying(1000);
+    assert(persisted_credentials.mode == ABOX_TLS_AUTH_PSK);
+    MqttTrialManager_OnHeartbeatProof(++pub_sequence,1004);
+    MqttTrialManager_Poll(1005);
+    assert(MqttTrialManager_State() == ABOX_MQTT_TRIAL_COMMITTED);
+    PatrolConfig_Load();
+    assert(!strcmp(persisted.mqtt_host,candidate.mqtt_host) && persisted.mqtt_port == 19688);
+    assert(!strcmp(persisted.vid,previous.vid) && !strcmp(persisted.mqtt_username,previous.mqtt_username));
+    assert(!strcmp(persisted.mqtt_password,previous.mqtt_password) && !memcmp(&persisted_credentials,&ca,sizeof(ca)));
+    test_device_ca_vid_trial(0);
+    test_device_ca_vid_trial(1);
+    test_device_ca_vid_rejections();
     puts("MQTT trial manager: real phases, secret snapshot and failed-save recovery passed");
     return 0;
 }

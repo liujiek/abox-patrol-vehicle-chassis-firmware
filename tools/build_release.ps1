@@ -7,7 +7,8 @@ param(
     [switch] $EnableActuation,
     [string] $VerifiedCandidate,
     [string] $VerifiedCandidateV1,
-    [switch] $ReleasePair
+    [switch] $ReleasePair,
+    [ValidateSet('Board', 'Legacy', 'LegacyNumericV2')] [string] $VersionScheme = 'Board'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -24,8 +25,8 @@ if ($BenchSteering -and ($Configuration -ne 'Release' -or $ReleasePair -or
 $product = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 . (Join-Path $PSScriptRoot 'product_version.ps1')
 $AppVersion = Resolve-PatrolChassisAppVersion -ProductRoot $product -Override $AppVersion
-if ($AppVersion -notmatch '^patrol-chassis-[0-9]+\.[0-9]+\.[0-9]+$') {
-    throw 'Use the base patrol-chassis version. V1 receives -gd and V2 receives -st.'
+if ($AppVersion -notmatch '^patrol-chassis-[0-9]+\.[0-9]+\.[0-9]+$' -or $AppVersion.Length -gt 28) {
+    throw 'Use the base patrol-chassis version (28 ASCII bytes max before the board suffix).'
 }
 $entry = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'release_entry.json') -Raw | ConvertFrom-Json
 $steeringCompiled = [bool]$BenchSteering
@@ -41,15 +42,20 @@ $platform = Join-Path $product 'platform'
 . (Join-Path $platform 'tools/standard_release.ps1')
 $stableVersion = 'patrol-chassis-0.1.0'
 $version = if ($ReleasePair) { $stableVersion } else { $AppVersion }
+$boardVersions = switch ($VersionScheme) {
+    'Board'           { @{ v1 = "$version-v1"; v2 = "$version-v2" } }
+    'Legacy'          { @{ v1 = "$version-gd"; v2 = "$version-st" } }
+    'LegacyNumericV2' { @{ v1 = "$version-gd"; v2 = $version } }
+}
 $targets = @(
     @{ board = 'v1'; hardware = 'gd32f105_ec800_v1'; bootTarget = 'targets/gd32f105_abox_boot'
        bootLinker = 'boot.ld'; bootVersion = 'abox-boot-2.3.0-gd'; contract = 'tools/release_contract_v1.json'
        marker = 'ABOX_MCU=GD32F105RCT6'; otherMarker = 'ABOX_MCU=STM32F105RCT6'
-       budget = 'tools/service_stack_budget_gd32.json'; version = "$version-gd"; candidate = $VerifiedCandidateV1 },
+       budget = 'tools/service_stack_budget_gd32.json'; version = $boardVersions.v1; candidate = $VerifiedCandidateV1 },
     @{ board = 'v2'; hardware = 'stm32f105_ec800_v1'; bootTarget = 'targets/stm32f105_abox_boot'
        bootLinker = 'STM32F105xx_FLASH.ld'; bootVersion = 'abox-boot-2.3.0'; contract = 'tools/release_contract.json'
        marker = 'ABOX_MCU=STM32F105RCT6'; otherMarker = 'ABOX_MCU=GD32F105RCT6'
-       budget = 'tools/service_stack_budget.json'; version = "$version-st"; candidate = $VerifiedCandidate }
+       budget = 'tools/service_stack_budget.json'; version = $boardVersions.v2; candidate = $VerifiedCandidate }
 )
 $credentialBuildRoot = Join-Path ([IO.Path]::GetTempPath()) ('patrol-chassis-release-' + [Guid]::NewGuid().ToString('N'))
 

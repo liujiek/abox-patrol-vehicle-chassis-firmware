@@ -8,7 +8,7 @@ $productIncludes = @('system', 'motion', 'cloud', 'mqtt', 'ota', 'board', 'commo
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 $gcc = (Get-Command gcc -ErrorAction Stop).Source
-$hostBuild = "$PSScriptRoot\..\platform\build\host"
+$hostBuild = "$PSScriptRoot\..\build\host"
 New-Item -ItemType Directory -Force -Path $hostBuild | Out-Null
 $targetTest = Join-Path $hostBuild 'patrol_ota_target_test.exe'
 & $gcc -std=c11 -Wall -Wextra -Werror "-I$PSScriptRoot\..\app\Core\User\ota\include" `
@@ -35,8 +35,12 @@ $profileTest = Join-Path $hostBuild 'patrol_mqtt_profile_test.exe'
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 & $profileTest
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+$deviceCaFlags = @()
+if (Test-Path "$PSScriptRoot/../platform/components/ec800/include/abox_mqtt_device_ca.h") {
+    $deviceCaFlags += '-DABOX_MQTT_DEVICE_CA_SUPPORTED=1'
+}
 $cloudTest = Join-Path $hostBuild 'cloud_protocol_test.exe'
-& $gcc "-I$PSScriptRoot\..\platform\components\core\include" "-I$PSScriptRoot\..\platform\components\mqtt\include" -std=c11 -Wall -Wextra `
+& $gcc @deviceCaFlags "-I$PSScriptRoot\..\platform\components\core\include" "-I$PSScriptRoot\..\platform\components\mqtt\include" -std=c11 -Wall -Wextra `
     @productIncludes `
     "-I$PSScriptRoot\..\platform\components\cloud\include" `
     "-I$PSScriptRoot\..\platform\components\cjson" `
@@ -52,7 +56,7 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 $mqttAdapterTest = Join-Path $hostBuild 'mqtt_adapter_test.exe'
-& $gcc "-I$PSScriptRoot\..\platform\components\core\include" "-I$PSScriptRoot\..\platform\components\mqtt\include" -std=c11 -Wall -Wextra -Werror `
+& $gcc @deviceCaFlags "-I$PSScriptRoot\..\platform\components\core\include" "-I$PSScriptRoot\..\platform\components\mqtt\include" -std=c11 -Wall -Wextra -Werror `
     "-I$PSScriptRoot\..\platform\components\boot_v2\include" `
     "-I$PSScriptRoot\..\platform\components\ota\include" `
     "-I$PSScriptRoot\..\tests\mqtt_adapter_stubs" `

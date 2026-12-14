@@ -1,9 +1,11 @@
 #include "mqtt_runtime.h"
+#include "abox_mqtt_public_ca.h"
 #include "app_log.h"
 #include "mqtt_core.h"
 #include "ota_service.h"
 #include "remote_service.h"
 #include "mqtt_trial_manager.h"
+#include "patrol_enrollment.h"
 #include "cloud_service.h"
 #include "time_base.h"
 #include <string.h>
@@ -18,10 +20,10 @@ static const ABoxMqttRuntimeCoreApi g_core_api = {
   MQTT_Core_ApplyRuntimeConfig, MQTT_Core_Task, MQTT_Core_Reset,
   MQTT_Core_Stop, MQTT_Core_IsReady, MQTT_Core_IsConnected
 };
-// 检查 TLS 证书文件预置完成且 OTA 当前空闲。这是公共运行时的产品端口回调，避免使用正在被升级流程改动的共享资源。
+// 等待 OTA 预置完成，再通过共享 AT 所有者预置和读回 MQTT 公有根证书。
 static uint8_t ca_ready(void *u) {
   (void)u;
-  return OtaService_IsProvisioned() && !OtaService_IsBusy();
+  return OtaService_IsProvisioned() && !OtaService_IsBusy() && PatrolEnrollment_PrepareMqttCa();
 }
 // 报告是否已有可用的可信 UTC 时间来源。供 TLS 运行前提检查，不能用 MCU 上电时间代替证书有效期所需绝对时间。
 static uint8_t time_valid(void *u) {
@@ -67,6 +69,12 @@ int MqttRuntime_Init(ABoxEc800At *at, const ABoxMqttConfig *c, uint32_t now) {
   ABoxMqttRuntimeOptions_V4Ec800(&o, MQTT_RUNTIME_OWNER,
                                         PATROL_MQTT_TLS_PROFILE_DEFAULT);
   o.query_clock_mode = 1U;
+  o.ca_file = ABOX_MQTT_PUBLIC_CA_FILE;
+  o.ca_ciphersuite = 0xC02BU;
+#ifdef ABOX_MQTT_DEVICE_CA_SUPPORTED
+  o.device_ca_enabled = 1U;
+  p.device_ca_ready = PatrolEnrollment_DeviceCaReady;
+#endif
   p.ca_ready = ca_ready;
   p.time_valid = time_valid;
   p.recovery_allowed = recovery_allowed;

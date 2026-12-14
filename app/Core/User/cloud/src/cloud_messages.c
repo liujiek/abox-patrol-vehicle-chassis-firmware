@@ -1,5 +1,8 @@
 #include "abox_cloud_response.h"
 #include "cloud_internal.h"
+#ifdef ABOX_MQTT_DEVICE_CA_SUPPORTED
+#include "abox_mqtt_device_ca.h"
+#endif
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -218,10 +221,40 @@ uint8_t CloudMessages_ScheduleSyncResponse(const char* request_id)
     return (uint8_t)ABoxCloudService_QueueResponse(&g_cloud.cloud, request_id, 1);
 }
 
+static void json_append_mqtt_info(JsonWriter_t* writer)
+{
+    json_append(writer, ",\"maintenanceProtocols\":{\"mqttConfigTransaction\":1,\"vidChangeTransaction\":1}");
+    json_append(writer, ",\"vid\":"); json_string(writer, PatrolConfig_Get()->vid);
+#ifdef ABOX_MQTT_DEVICE_CA_SUPPORTED
+    json_append(writer, ",\"mqttCaProfile\":\"" ABOX_MQTT_DEVICE_CA_PROFILE
+                        "\",\"mqttDeviceCaHost\":\"" ABOX_MQTT_DEVICE_PRIMARY_HOST "\"");
+    json_append(writer, ",\"mqttUsername\":"); json_string(writer, PatrolConfig_Get()->mqtt_username);
+#endif
+    json_append(writer, ",\"mqttHost\":"); json_string(writer, PatrolConfig_Get()->mqtt_host);
+    json_appendf(writer, ",\"mqttPort\":%u,\"mqttTls\":%s,\"mqttTlsProfileId\":%u",
+                 (unsigned)PatrolConfig_Get()->mqtt_port,
+                 PatrolConfig_Get()->mqtt_tls_enabled ? "true" : "false",
+                 (unsigned)PatrolConfig_Get()->mqtt_tls_profile_id);
+    json_append(writer, ",\"mqttAuthMode\":");
+    json_string(writer, PatrolConfig_MqttCredentials()->mode == ABOX_TLS_AUTH_PSK ? "psk" : "ca");
+    json_appendf(writer, ",\"mqttTlsActive\":%s,\"trustedTime\":%s",
+                 MqttRuntime_ActiveTls() ? "true" : "false",
+                 TimeBase_GetSnapshot().quality == ABOX_CLOCK_SYNCHRONIZED ? "true" : "false");
+}
+
 // 格式化内部设备信息结果对象。汇总固件、配置、Boot 与运行诊断，使用受限输出缓冲区，不触发硬件动作。
-void CloudMessages_BuildInfoResult(char* output, uint16_t size)
+void CloudMessages_BuildInfoResult(char* output, uint16_t size, uint8_t mqtt_only)
 {
     JsonWriter_t writer;
+    if (mqtt_only) {
+        json_init(&writer, output, size);
+        json_append(&writer, "{\"fwVersion\":"); json_string(&writer, Patrol_AppFwVersion());
+        json_append_mqtt_info(&writer);
+        json_appendf(&writer, ",\"powerOutputOn\":%s,\"otaBusy\":%s}",
+                     VehiclePowerOutput_IsOn() ? "true" : "false", OtaService_IsBusy() ? "true" : "false");
+        if (!writer.valid) CloudMessages_CopyString(output, size, "{}");
+        return;
+    }
     BootStateRecord_t state;
     ABoxBootV2Descriptor descriptor;
     uint8_t have_state = BootState_Load(&state);
@@ -240,18 +273,7 @@ void CloudMessages_BuildInfoResult(char* output, uint16_t size)
     json_append(&writer, ",\"stableSeedSource\":");
     json_string(&writer, ABoxBootV2App_StableSeedSource());
     json_append(&writer, ",\"otaBootstrapNeedsRevision\":false");
-    json_append(&writer, ",\"maintenanceProtocols\":{\"mqttConfigTransaction\":1,\"vidChangeTransaction\":1}");
-    json_append(&writer, ",\"vid\":"); json_string(&writer, PatrolConfig_Get()->vid);
-    json_append(&writer, ",\"mqttHost\":"); json_string(&writer, PatrolConfig_Get()->mqtt_host);
-    json_appendf(&writer, ",\"mqttPort\":%u,\"mqttTls\":%s,\"mqttTlsProfileId\":%u",
-                 (unsigned)PatrolConfig_Get()->mqtt_port,
-                 PatrolConfig_Get()->mqtt_tls_enabled ? "true" : "false",
-                 (unsigned)PatrolConfig_Get()->mqtt_tls_profile_id);
-    json_append(&writer, ",\"mqttAuthMode\":");
-    json_string(&writer, PatrolConfig_MqttCredentials()->mode == ABOX_TLS_AUTH_PSK ? "psk" : "ca");
-    json_appendf(&writer, ",\"mqttTlsActive\":%s,\"trustedTime\":%s",
-                 MqttRuntime_ActiveTls() ? "true" : "false",
-                 TimeBase_GetSnapshot().quality == ABOX_CLOCK_SYNCHRONIZED ? "true" : "false");
+    json_append_mqtt_info(&writer);
     json_appendf(&writer, ",\"uptimeMs\":%lu,\"mqttState\":", (unsigned long)CloudPort_Now());
     json_string(&writer, mqtt_state_name(MQTT_Core_GetState()));
     json_appendf(&writer, ",\"mqttStateCode\":%u,\"iccid\":", (unsigned int)MQTT_Core_GetState());

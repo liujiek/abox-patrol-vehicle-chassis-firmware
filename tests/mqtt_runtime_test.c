@@ -14,6 +14,11 @@ static char commands[32][160];
 static unsigned command_count;
 static int fail_tls_command;
 static uint8_t recovery_allowed = 1U;
+static uint8_t mqtt_ca_ready;
+#ifdef ABOX_MQTT_DEVICE_CA_SUPPORTED
+static uint8_t device_ca_ready;
+uint8_t PatrolEnrollment_DeviceCaReady(void *unused) { (void)unused; return device_ca_ready; }
+#endif
 uint8_t MqttTrialManager_RuntimeRecoveryAllowed(void) { return recovery_allowed; }
 static ABoxMqttRuntimeState observed[32];
 static unsigned observed_count;
@@ -32,6 +37,7 @@ void MqttTrialManager_OnRuntimeState(ABoxMqttRuntimeState state, uint32_t now)
 { (void)now; if (observed_count < 32U) observed[observed_count++] = state; }
 uint8_t OtaService_IsProvisioned(void) { return provisioned; }
 uint8_t OtaService_IsBusy(void) { return 0U; }
+uint8_t PatrolEnrollment_PrepareMqttCa(void) { return mqtt_ca_ready; }
 void RemoteService_RevokeForNetworkChange(void) { revoked++; }
 void CloudTx_NetworkChanged(void) { }
 void TimeBase_UpdateFromCCLK(const char *line)
@@ -54,6 +60,12 @@ static int has_command(const char *part)
     for (i = 0U; i < command_count; ++i) if (strstr(commands[i], part)) return 1;
     return 0;
 }
+static const char *modem_reply(const char *command)
+{
+    if (strstr(command, "AT+CTZU?")) return "+CTZU: 1\r\nOK\r\n";
+    if (strstr(command, "AT+CCLK?")) return "+CCLK: \"26/12/01,09:00:00+00\"\r\nOK\r\n";
+    return "OK\r\n";
+}
 static void service(ABoxEc800At *at)
 {
     unsigned handled = 0U;
@@ -68,14 +80,12 @@ static void service(ABoxEc800At *at)
             } else if (strstr(at->active.command, "AT+QMTCLOSE=")) {
                 const char *result = "+QMTCLOSE: 0,0\r\n";
                 ABoxEc800At_Feed(at, (const uint8_t *)result, (uint16_t)strlen(result));
-            } else if (strstr(at->active.command, "AT+CCLK?")) {
-                const char *clock_line = "+CCLK: \"26/09/22,10:00:00+32\"\r\n";
-                ABoxEc800At_Feed(at, (const uint8_t *)clock_line, (uint16_t)strlen(clock_line));
-                ABoxEc800At_Feed(at, (const uint8_t *)"OK\r\n", 4U);
             } else if (fail_tls_command && strstr(at->active.command, "QSSLCFG"))
                 ABoxEc800At_Feed(at, (const uint8_t *)"ERROR\r\n", 7U);
-            else
-                ABoxEc800At_Feed(at, (const uint8_t *)"OK\r\n", 4U);
+            else {
+                const char *reply = modem_reply(at->active.command);
+                ABoxEc800At_Feed(at, (const uint8_t *)reply, (uint16_t)strlen(reply));
+            }
         }
         now_ms += 10U;
     }
@@ -86,6 +96,7 @@ static void reset_fakes(void)
     command_count = stops = 0U; fail_tls_command = 0; memset(&applied, 0, sizeof(applied));
     observed_count = 0U;
     recovery_allowed = 1U;
+    mqtt_ca_ready = 1U;
     memset(commands, 0, sizeof(commands));
 }
 static void init_at(ABoxEc800At *at)
@@ -103,7 +114,12 @@ int main(void)
     reset_fakes(); init_at(&at);
     assert(!MqttRuntime_Init(&at, &plain, now_ms));
     assert(command_count == 0U);
+    mqtt_ca_ready = 0U;
     assert(MqttRuntime_Init(&at, &tls, now_ms));
+    MqttRuntime_Task(now_ms);
+    ABoxEc800At_Task(&at);
+    assert(MqttRuntime_State() == MQTT_RUNTIME_WAIT_CA && command_count == 0U);
+    mqtt_ca_ready = 1U;
     service(&at);
     assert(MqttRuntime_IsReady() && MqttRuntime_ActiveTls());
     assert(!MqttRuntime_ApplyRamCandidate(&plain, now_ms));
@@ -122,7 +138,8 @@ int main(void)
     assert(stops > 0U && !has_command("QMTDISC") && !has_command("QMTCLOSE"));
     assert(has_command("QSSLCFG=\"seclevel\",2,1"));
     assert(has_command("QSSLCFG=\"ignorelocaltime\",2,0"));
-    assert(has_command("QSSLCFG=\"cacert\",2,\"UFS:ota_ca.pem\""));
+    assert(has_command("QSSLCFG=\"cacert\",2,\"UFS:broker_isrg_x1.pem\""));
+    assert(has_command("QSSLCFG=\"ciphersuite\",2,0xC02B"));
     assert(has_command("QMTCFG=\"SSL\",1,1,2"));
 
     /* A cancel/subscribe timeout can restore while the candidate is connected
@@ -134,7 +151,7 @@ int main(void)
         ABoxEc800At_Task(&at);
         if (at.active_valid) {
             const char *reply = strstr(at.active.command, "AT+QMTDISC=") ? "+QMTDISC: 1,0\r\n" :
-                                strstr(at.active.command, "AT+QMTCLOSE=") ? "+QMTCLOSE: 1,0\r\n" : "OK\r\n";
+                                strstr(at.active.command, "AT+QMTCLOSE=") ? "+QMTCLOSE: 1,0\r\n" : modem_reply(at.active.command);
             ABoxEc800At_Feed(&at, (const uint8_t *)reply, (uint16_t)strlen(reply));
         }
         now_ms += 10U;
@@ -145,6 +162,23 @@ int main(void)
     service(&at);
     assert(MqttRuntime_IsReady() && MqttRuntime_ActiveTls());
 
+#ifdef ABOX_MQTT_DEVICE_CA_SUPPORTED
+    reset_fakes(); init_at(&at);
+    ABoxMqttConfig private_tls = tls;
+    private_tls.host = "mqtt-device.zxwl.ntiov.com";
+    private_tls.port = 19688;
+    device_ca_ready = 0U;
+    assert(MqttRuntime_Init(&at, &private_tls, now_ms));
+    MqttRuntime_Task(now_ms);
+    assert(MqttRuntime_State() == MQTT_RUNTIME_WAIT_CA && command_count == 0U);
+    mqtt_ca_ready = 0U;
+    device_ca_ready = 1U;
+    service(&at);
+    assert(MqttRuntime_IsReady());
+    assert(has_command("QSSLCFG=\"cacert\",2,\"UFS:mqtt_device_ca_v1.pem\""));
+    assert(has_command("QSSLCFG=\"ciphersuite\",2,0xC02F"));
+    assert(!has_command("0xC02B") && !has_command("UFS:broker_isrg_x1.pem"));
+#endif
     reset_fakes(); init_at(&at); fail_tls_command = 1;
     assert(MqttRuntime_Init(&at, &tls, now_ms));
     service(&at);

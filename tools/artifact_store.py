@@ -7,6 +7,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import stat
 import struct
@@ -69,7 +70,11 @@ def validate(directory: Path, kind: str) -> None:
         validate_release_pair(directory)
         return
     if kind == "gd_frozen_boot":
-        if {p.name for p in directory.iterdir()} != {BOOT, "manifest.json"}:
+        v1_files = {BOOT, "manifest.json"}
+        v3_image = "ABox_GD_V3_NOR_Boot.bin"
+        v3_manifest = "manifest-v3-nor.json"
+        files = {p.name for p in directory.iterdir()}
+        if files not in (v1_files, v1_files | {v3_image, v3_manifest}):
             raise ValueError("Unexpected GD frozen Boot artifact set")
         manifest = json.loads((directory / "manifest.json").read_text(encoding="utf-8-sig"))
         verifier = (Path(__file__).resolve().parents[1] /
@@ -90,6 +95,12 @@ def validate(directory: Path, kind: str) -> None:
         if any(str(manifest.get(key, "")).lower() != str(actual[key]).lower()
                for key in ("size", "sha256", "crc32", "boot_version")):
             raise ValueError("GD frozen Boot manifest does not match image")
+        if v3_image in files:
+            manifest_v3 = json.loads((directory / v3_manifest).read_text(encoding="utf-8-sig"))
+            actual_v3 = module.verify(directory / v3_image, nor=True)
+            if any(str(manifest_v3.get(key, "")).lower() != str(value).lower()
+                   for key, value in actual_v3.items()):
+                raise ValueError("GD V3 NOR frozen Boot manifest does not match image")
         return
     manifest_name = {"release": "release.manifest.json", "candidate": "candidate.manifest.json",
                      "debug": "debug.manifest.json"}[kind]
@@ -167,7 +178,16 @@ def validate_release_pair(directory: Path) -> None:
         module.validate(variant, contract)
         manifests[board] = json.loads((variant / "release.manifest.json").read_text(encoding="utf-8-sig"))
     v1, v2 = manifests["v1"], manifests["v2"]
-    if not v2["version"].endswith("-st") or v1["version"] != v2["version"][:-3] + "-gd":
+    v2_version = v2["version"]
+    paired_suffixes = {"-v2": "-v1", "-st": "-gd"}
+    v2_suffix = v2_version[-3:]
+    if v2_suffix in paired_suffixes:
+        expected_v1 = v2_version[:-3] + paired_suffixes[v2_suffix]
+    elif re.fullmatch(r"patrol-chassis-[0-9]+\.[0-9]+\.[0-9]+", v2_version):
+        expected_v1 = v2_version + "-gd"
+    else:
+        raise ValueError("Invalid V2 release version")
+    if v1["version"] != expected_v1:
         raise ValueError("Release board versions do not match")
     for field in ("product", "configuration", "product_commit", "product_dirty", "platform_commit",
                   "platform_dirty", "startup_motion_permit", "steering_executor_compiled",
