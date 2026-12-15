@@ -9,6 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 CHECKER = ROOT / "tools/verify_encoder_stack.py"
 COMMON = {
     "Patrol_EncoderTask", "ABoxSerialTransaction_Begin", "ABoxUart_SendBlocking",
+    "ABoxSerialTransaction_BeginWithSend", "ABoxUart_FlushRx",
     "ABoxUart_StartRx", "ABoxDmaResource_Claim", "ABoxCritical_Enter",
     "ABoxUart_AbortRx", "stop_rx", "ABoxDmaResource_Release",
     "ABoxSerialTransaction_Init", "ABoxUart_SetEvents", "PatrolRuntime_BeginEncoderCycle",
@@ -55,6 +56,13 @@ class EncoderStackCheckerTests(unittest.TestCase):
         result = self.run_checker("stm32f105_ec800_v1", oversized=True)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("FAIL encoder stack", result.stderr + result.stdout)
+
+    def test_transaction_and_flush_frames_are_required(self):
+        for frame in ("ABoxSerialTransaction_BeginWithSend", "ABoxUart_FlushRx"):
+            with self.subTest(frame=frame):
+                result = self.run_checker("stm32f105_ec800_v1", missing=frame)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(frame, result.stderr + result.stdout)
 
 
 if __name__ == "__main__":

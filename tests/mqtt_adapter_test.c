@@ -19,6 +19,8 @@ static uint32_t now_ms;
 static char command[256];
 static unsigned messages, revoked;
 static char last_topic[128], last_payload[64];
+static char full_payload[MQTT_CORE_PUBLISH_CAPACITY];
+static unsigned full_payload_sent;
 
 uint32_t HAL_GetTick(void) { return now_ms; }
 static uint32_t tick(void *context) { (void)context; return now_ms; }
@@ -26,6 +28,10 @@ static int write_bytes(void *context, const uint8_t *bytes, uint16_t length,
                        uint32_t timeout)
 {
     (void)context; (void)timeout;
+    if (length == sizeof(full_payload) - 1U) {
+        assert(!memcmp(bytes, full_payload, length));
+        ++full_payload_sent;
+    }
     if (length >= 2U && bytes[0] == 'A' && bytes[1] == 'T') {
         assert(length < sizeof(command));
         memcpy(command, bytes, length);
@@ -93,6 +99,7 @@ int main(void)
     assert(!ABoxBootV2Ec800Adapter_BindServices(&ota_adapter, &at,
                                                MQTT_Core_Bridge(), &ota_port));
     MQTT_Core_SetAtCore(&at);
+    assert(MQTT_Core_Bridge()->transport.buffers.publish_capacity == MQTT_CORE_PUBLISH_CAPACITY);
     assert(ABoxBootV2Ec800Adapter_BindServices(&ota_adapter, &at,
                                               MQTT_Core_Bridge(), &ota_port));
     assert(ota_port.tick_ms(ota_port.context) == now_ms);
@@ -120,9 +127,20 @@ int main(void)
     answer("AT+QMTSUB", "OK\r\n+QMTSUB: 0,1,0,1\r\n");
     cycle();
     assert(MQTT_Core_IsReady());
-    feed("+QMTRECV: 0,0,\"a/b\",4,test\r\n");
+    feed("+QMTRECV: 0,0,\"a/b\",4,te");
+    ++now_ms;
+    cycle();
+    assert(!messages);
+    feed("st\r\n");
     assert(messages == 1U && !strcmp(last_topic, "a/b") &&
            !strcmp(last_payload, "test"));
+    memset(full_payload, 'x', sizeof(full_payload) - 1U);
+    assert(MQTT_Core_Publish("a/c", full_payload, 1U));
+    answer("AT+QMTPUBEX=", "> ");
+    assert(full_payload_sent == 1U);
+    feed("\r\n+QMTPUBEX: 0,1,0\r\n");
+    cycle();
+    assert(MQTT_Core_GetPubOkSeq() == 1U);
     feed("+QMTSTAT: 0,1\r\n");
     cycle();
     assert(!MQTT_Core_IsReady() && revoked == 1U);

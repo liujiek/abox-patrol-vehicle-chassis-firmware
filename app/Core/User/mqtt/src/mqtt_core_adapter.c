@@ -35,7 +35,7 @@ static void (*g_modem_reset)(void);
 static void modem_reset(void *context)
 { (void)context; if (g_modem_reset) g_modem_reset(); }
 static uint8_t g_header[128], g_topic[TOPIC_CAPACITY];
-static uint8_t g_payload[PAYLOAD_CAPACITY], g_outgoing[1536U];
+static uint8_t g_payload[PAYLOAD_CAPACITY], g_outgoing[MQTT_CORE_PUBLISH_CAPACITY];
 
 // 转发已经完整接收的 MQTT Topic 和载荷。由统一云任务上下文处理，回调使用者不得假定传入指针在回调返回后仍保存原消息。
 static void message(void *context, const char *topic, const char *payload)

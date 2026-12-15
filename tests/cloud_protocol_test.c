@@ -52,7 +52,7 @@ int main(void)
         "\"command\":\"internal_config\",\"params\":{\"action\":\"get_info\"}}}";
     static const char ota[] =
         "{\"version\":\"2.0\",\"data\":{\"requestId\":\"req-3\","
-        "\"command\":\"ota_upgrade\",\"params\":{\"url\":\"https://ota.zxwl.ntiov.com:20443/fw-revisions/patrol_vehicle_chassis/patrol-chassis-1.1.1/patrol_vehicle_chassis_app.bin\","
+        "\"command\":\"ota_upgrade\",\"params\":{\"url\":\"https://fw.abox.ntiov.com:20443/fw-revisions/patrol_vehicle_chassis/patrol-chassis-1.1.1/patrol_vehicle_chassis_app.bin\","
         "\"version\":\"patrol-chassis-1.1.1\",\"size\":12345,\"crc32\":\"89ABCDEF\"}}}";
     static const char ota_gd[] =
         "{\"version\":\"2.0\",\"data\":{\"requestId\":\"gd\",\"command\":\"ota_upgrade\","

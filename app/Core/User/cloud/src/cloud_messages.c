@@ -180,7 +180,7 @@ uint8_t CloudMessages_ScheduleResponse(const char* topic, const char* request_id
     char timestamp[21];
     if (g_cloud.cloud.response_pending) return 0U;
     if (!TimeBase_FormatUtcMs(timestamp, sizeof(timestamp))) strcpy(timestamp, "0");
-    if (!ABoxCloudResponse_Encode(g_cloud.response_payload, CLOUD_PAYLOAD_LIMIT,
+    if (!ABoxCloudResponse_Encode(g_cloud.response_payload, sizeof(g_cloud.response_payload),
             "2.0", timestamp, "patrol_vehicle_chassis", request_id, code, message, result_json)) return 0U;
     CloudMessages_CopyString(g_cloud.response_topic, sizeof(g_cloud.response_topic), topic);
     if (!ABoxCloudService_QueueResponse(&g_cloud.cloud, request_id, 0)) return 0U;
@@ -270,6 +270,7 @@ void CloudMessages_BuildInfoResult(char* output, uint16_t size, uint8_t mqtt_onl
                  descriptor_valid ? "true" : "false", descriptor_valid ? descriptor.abi_version : 0U,
                  (unsigned long)(descriptor_valid ? descriptor.feature_flags : 0U));
     json_append(&writer, ",\"otaScheme\":\"boot_v2_ufs\",\"otaDownloader\":\"app\"");
+    json_append(&writer, ",\"otaCaProfile\":\"" ABOX_BOOT_V2_DEVICE_OTA_CA_PROFILE "\"");
     json_append(&writer, ",\"stableSeedSource\":");
     json_string(&writer, ABoxBootV2App_StableSeedSource());
     json_append(&writer, ",\"otaBootstrapNeedsRevision\":false");

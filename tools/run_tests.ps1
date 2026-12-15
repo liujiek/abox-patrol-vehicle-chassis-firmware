@@ -4,6 +4,8 @@ param([switch] $SkipPlatformTests)
 $ErrorActionPreference = 'Stop'
 $productIncludes = @('system', 'motion', 'cloud', 'mqtt', 'ota', 'board', 'common') |
     ForEach-Object { "-I$PSScriptRoot/../app/Core/User/$_/include" }
+$productIncludes += @("-I$PSScriptRoot/../platform/components/boot_v2/include",
+                      "-I$PSScriptRoot/../platform/components/ota/include")
 & python -m unittest discover -s "$PSScriptRoot\..\tests" -v
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 

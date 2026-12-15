@@ -10,6 +10,7 @@
 #include "app_log.h"
 #include "cloud_protocol.h"
 #include "cloud_telemetry.h"
+#include "mqtt_core.h"
 
 #define CLOUD_RX_DMA_SIZE (EC800_AT_RAW_CHUNK_MAX + 64U)
 #define CLOUD_RX_RING_SIZE 4096U
@@ -102,11 +103,11 @@ typedef struct {
     uint8_t modem_restart_pending;
 #endif
     char response_topic[CLOUD_TOPIC_SIZE];
-    char response_payload[CLOUD_PAYLOAD_SIZE];
+    char response_payload[MQTT_CORE_PUBLISH_CAPACITY];
 
     char last_request_id[CLOUD_REQUEST_ID_SIZE];
     char last_response_topic[CLOUD_TOPIC_SIZE];
-    char last_response_payload[CLOUD_PAYLOAD_SIZE];
+    char last_response_payload[MQTT_CORE_PUBLISH_CAPACITY];
 
     char log_request_id[CLOUD_REQUEST_ID_SIZE];
     char log_snapshot[CLOUD_LOG_SNAPSHOT_SIZE];

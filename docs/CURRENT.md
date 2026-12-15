@@ -4,9 +4,22 @@
 
 同事接手所需仓库、环境、构建测试、运动许可排查和现场待办见[项目交接与接手指南](operations/项目交接与接手指南.md)。
 
+## 2026-12-14 双板型 0.2.114 正式包
+
+`tools/build_release.ps1` 从源码提交 `7f2b853e9857fa4047aa9090b625fb52556d20a3` 和默认 `platform/` 子模块 `8e27364b7e45f8d981213e4214d1dcd10199335c` 构建。两套制品在暂存目录校验后由 `tools/artifact_store.py` 整体替换到 `dist/`。
+
+| 板型 | 正式 App 版本 | 制品清单 |
+| --- | --- | --- |
+| V1/GD32F105 | `patrol-chassis-0.2.114-v1` | [V1 清单](../dist/v1/release.manifest.json) |
+| V2/STM32F105 | `patrol-chassis-0.2.114-v2` | [V2 清单](../dist/v2/release.manifest.json) |
+
+编码器在发送完成并清除换向残留后启动接收。入网与 OTA 分别使用专用地址和根证书。旧 Config V5 的托管 OTA 地址在运行时映射到 `fw.abox.ntiov.com:20443`，不改写配置页。自定义 OTA 地址保持原值，服务端证书须由设备 OTA 根信任。
+
+独立平台 181 项 CTest 通过。巡防默认子模块路径下的 80 项 Python 用例、183 项 CTest、产品 C 夹具和 UART1 循环 DMA 检查通过。双板型 Release 均通过 Flash 布局、编码器及服务栈静态预算和制品校验。两份清单内的 App、Boot 与 Full 长度、CRC32 和 SHA-256 已复算，Full 镜像已核对为对应冻结 Boot 与 App 的拼接。实机 RS485 换向、入网、MQTT 和 OTA 待台架验收。
+
 ## 2026-11-16 公共平台与 App 时钟
 
-当前源码构建标识为 `patrol-chassis-0.2.113`，公共平台以 `11042dcfc9c55602d9627c73a4c4858cce069902` 为更新基线，并在 `fb848d09e5e7e71b99b823f2b2072d962aba07ae` 补充 GD 冻结 Boot 与双板型发布入口。切换前平台工作区的已跟踪及未跟踪改动保存在平台 Git stash `9055df776fb29fe7d24e8676fb2b688b97584fef`，可通过 `git -C platform stash list` 查找。
+当时源码构建标识为 `patrol-chassis-0.2.113`，公共平台以 `11042dcfc9c55602d9627c73a4c4858cce069902` 为更新基线，并在 `fb848d09e5e7e71b99b823f2b2072d962aba07ae` 补充 GD 冻结 Boot 与双板型发布入口。切换前平台工作区的已跟踪及未跟踪改动保存在平台 Git stash `9055df776fb29fe7d24e8676fb2b688b97584fef`，可通过 `git -C platform stash list` 查找。
 
 App 在 V1/GD32F105 使用 8 MHz 晶振、PLL 27 倍频及输入二分频，HCLK/APB1/APB2 分别为 108/54/108 MHz；V2/STM32F105 使用 8 MHz 晶振、9 倍频，分别为 72/36/72 MHz。两路 CAN 仍配置 500 kbit/s、18 个时间量子，V1 和 V2 分频分别为 6 和 4；EC800 和编码器 UART 仍为 115200 和 19200 baud。两种芯片的 Boot 启动阶段均为 36 MHz，App 入口重配为上述时钟。
 
