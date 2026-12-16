@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "product": "patrol_vehicle_chassis",
-  "version": "patrol-chassis-1.0.0-v2",
+  "version": "patrol-chassis-1.0.1-v2",
   "configuration": "Release",
   "board": "v2",
   "hardware": "stm32f105_ec800_v1",
@@ -21,13 +21,13 @@
     "0x0803F000"
   ],
   "config_page": "0x0803F800",
-  "product_commit": "02aa1619951fde2997936be3dc2434dfee20ce95",
+  "product_commit": "c3acbdd45ec55514ed7e3225ed37b28c14408843",
   "product_dirty": false,
   "platform_commit": "8e27364b7e45f8d981213e4214d1dcd10199335c",
   "platform_dirty": false,
   "toolchain": "arm-none-eabi-gcc.exe (Arm GNU Toolchain 14.2.Rel1 (Build arm-14.52)) 14.2.1 20241119",
   "build_options": [
-    "-DPATROL_CHASSIS_APP_VERSION_OVERRIDE=patrol-chassis-1.0.0-v2",
+    "-DPATROL_CHASSIS_APP_VERSION_OVERRIDE=patrol-chassis-1.0.1-v2",
     "-DPATROL_ACTIVE_CAR=0",
     "-DABOX_HARDWARE=stm32f105_ec800_v1",
     "-DABOX_BOARD_VERSION=v2",
@@ -36,14 +36,14 @@
     "-DPATROL_STEERING_EXECUTOR_ENABLED=ON",
     "-DPATROL_DRIVE_EXECUTOR_ENABLED=ON"
   ],
-  "version_marker": "PATROL_VEHICLE_CHASSIS_FW_VERSION=patrol-chassis-1.0.0-v2",
+  "version_marker": "PATROL_VEHICLE_CHASSIS_FW_VERSION=patrol-chassis-1.0.1-v2",
   "flash_ram": {
     "boot": {
       "image_bytes": 32768,
       "source": "platform/targets/stm32f105_abox_boot"
     },
     "app": {
-      "flash_bytes": 194012,
+      "flash_bytes": 194132,
       "ram_bytes": 61432
     },
     "boot_limit_bytes": 32768,
@@ -53,10 +53,10 @@
   "artifacts": [
     {
       "name": "Patrol_Vehicle_Chassis_App.bin",
-      "length": 194012,
+      "length": 194132,
       "load_address": "0x08008000",
-      "crc32": "583B7BAE",
-      "sha256": "DE680B7D7AAB0196F303E56C14C7913788408F5277EC6D1642FD5B7B59D068B2",
+      "crc32": "9585726C",
+      "sha256": "A2FE3404FB79A2ABD93A34FA748B2296AFF381BBD1580F1FDAD13AB192A46AD6",
       "includes_device_config": false,
       "includes_boot_state": false
     },
@@ -71,10 +71,10 @@
     },
     {
       "name": "Patrol_Vehicle_Chassis_Full.bin",
-      "length": 226780,
+      "length": 226900,
       "load_address": "0x08000000",
-      "crc32": "EE02EE20",
-      "sha256": "CF587DAD8264C851AD755288D3FCFECB58279F35557EC350FDF7780D26B27955",
+      "crc32": "7CBFEFD9",
+      "sha256": "121EB1D5DF8E754C0216693665D98EB7D0DD8C56F28F39F8774D13C75A112AAD",
       "includes_device_config": false,
       "includes_boot_state": false
     }
