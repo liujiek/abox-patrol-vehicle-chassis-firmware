@@ -120,7 +120,7 @@ def bundle_stage(path: Path, version: str, commit: str = "a" * 40) -> None:
     release_pair(path, include_v3=True, base_version=version, product_commit=commit)
     mp = path / "v3/release.manifest.json"
     manifest = json.loads(mp.read_text())
-    manifest.update(product_dirty=False, actuation_enabled=False, power_output_enabled=False)
+    manifest["product_dirty"] = False
     mp.write_text(json.dumps(manifest))
 
 
@@ -134,6 +134,37 @@ class WorkspaceMaintenanceTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         (self.root / "docs/operations/evidence").mkdir(parents=True)
+
+    def test_release_outputs_follow_formal_options_unless_building_a_single_board(self):
+        tools = Path(store.__file__).parent
+        entry = json.loads((tools / "release_entry.json").read_text(encoding="utf-8"))
+        self.assertIs(entry["formal_options"]["actuation"], True)
+        script = (tools / "build_release.ps1").read_text(encoding="utf-8")
+        self.assertIn("$actuationCompiled = $EnableActuation.IsPresent", script)
+        self.assertIn("if (!$single) { $actuationCompiled = [bool]$entry.formal_options.actuation }", script)
+        for option in ("ACTUATION_ENABLED", "POWER_OUTPUT_ENABLED"):
+            self.assertIn(f"-DPATROL_CHASSIS_{option}=$(if ($actuationCompiled) {{ 'ON' }} else {{ 'OFF' }})", script)
+            self.assertIn(f"{option.lower()} = $actuationCompiled", script)
+        self.assertIn("startup_motion_permit = $false", script)
+
+    def test_disabled_v3_is_allowed_alone_or_with_an_equally_disabled_pair(self):
+        version = "patrol-chassis-1.0.0"
+        stage = self.root / "stage"
+        bundle_stage(stage, version)
+
+        def disable_outputs(board):
+            mp = stage / board / "release.manifest.json"
+            manifest = json.loads(mp.read_text())
+            manifest.update(actuation_enabled=False, power_output_enabled=False)
+            mp.write_text(json.dumps(manifest))
+
+        disable_outputs("v1")
+        disable_outputs("v2")
+        with self.assertRaises(ValueError):
+            store.validate_bundle(stage, version, staged=True)
+        disable_outputs("v3")
+        store.validate(stage / "v3", "images_v3")
+        store.validate_bundle(stage, version, staged=True)
 
     def test_versioned_bundle_preserves_other_versions_and_matches_each_board(self):
         firmware = self.root / "firmware"
@@ -186,7 +217,11 @@ class WorkspaceMaintenanceTests(unittest.TestCase):
         valid = json.loads(mp.read_text())
         for changes in ({"board": "v1"}, {"product_commit": "d" * 40}, {"platform_commit": "e" * 40},
                         {"product_dirty": True}, {"candidate": False}, {"version_marker": "wrong"},
-                        {"actuation_enabled": True, "power_output_enabled": True}):
+                        {"startup_motion_permit": True}, {"startup_motion_permit": 0},
+                        {"steering_executor_compiled": False}, {"drive_executor_compiled": False},
+                        {"actuation_enabled": False}, {"power_output_enabled": False},
+                        {"actuation_enabled": False, "power_output_enabled": False},
+                        {"actuation_enabled": 1, "power_output_enabled": 1}):
             with self.subTest(changes=changes):
                 mp.write_text(json.dumps({**valid, **changes}))
                 with self.assertRaises(ValueError):

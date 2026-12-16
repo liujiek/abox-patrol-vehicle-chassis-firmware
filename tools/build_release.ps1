@@ -135,7 +135,6 @@ try {
     foreach ($target in $targets) {
         $bootTarget = Join-Path $platform $target.bootTarget
         $nor = $target.board -eq 'v3'
-        $boardActuation = $actuationCompiled -and !($bundle -and $nor)
         $bootName = if ($nor) { 'ABox_GD_V3_NOR_Boot.bin' } else { 'ABox_Boot.bin' }
         $bootArtifact = Join-Path $bootTarget "dist/$bootName"
         $bootVerifier = Join-Path $bootTarget 'tools/verify_boot_artifact.py'
@@ -153,8 +152,8 @@ try {
         $bootUsage = [ordered]@{ image_bytes = (Get-Item -LiteralPath $bootArtifact).Length; source = "platform/$($target.bootTarget)" }
         $appDefinitions = @("-DPATROL_CHASSIS_APP_VERSION_OVERRIDE=$($target.version)", "-DPATROL_ACTIVE_CAR=0",
                             "-DABOX_HARDWARE=$($target.hardware)", "-DABOX_BOARD_VERSION=$($target.board)")
-        $appDefinitions += "-DPATROL_CHASSIS_ACTUATION_ENABLED=$(if ($boardActuation) { 'ON' } else { 'OFF' })"
-        $appDefinitions += "-DPATROL_CHASSIS_POWER_OUTPUT_ENABLED=$(if ($boardActuation) { 'ON' } else { 'OFF' })"
+        $appDefinitions += "-DPATROL_CHASSIS_ACTUATION_ENABLED=$(if ($actuationCompiled) { 'ON' } else { 'OFF' })"
+        $appDefinitions += "-DPATROL_CHASSIS_POWER_OUTPUT_ENABLED=$(if ($actuationCompiled) { 'ON' } else { 'OFF' })"
         $appDefinitions += "-DPATROL_STEERING_EXECUTOR_ENABLED=$(if ($steeringCompiled) { 'ON' } else { 'OFF' })"
         $appDefinitions += "-DPATROL_DRIVE_EXECUTOR_ENABLED=$(if ($driveCompiled) { 'ON' } else { 'OFF' })"
         $app = Invoke-TargetBuild 'app' 'Patrol_Vehicle_Chassis_App' "ABoxUnified$Configuration-$($target.board)" $appDefinitions $credentialBuildRoot (Join-Path $product $target.budget)
@@ -185,7 +184,7 @@ try {
             manifest_version = 3; product = 'patrol_vehicle_chassis'; version = $target.version; configuration = $Configuration
             board = $target.board; hardware = $target.hardware
             steering_executor_compiled = $steeringCompiled; drive_executor_compiled = $driveCompiled
-            startup_motion_permit = $false; actuation_enabled = $boardActuation; power_output_enabled = $boardActuation; active_car = 0
+            startup_motion_permit = $false; actuation_enabled = $actuationCompiled; power_output_enabled = $actuationCompiled; active_car = 0
             boot_version = $target.bootVersion; ota_scheme = $(if ($nor) { 'boot_v2_nor' } else { 'boot_v2_ufs' }); ota_downloader = 'app'
             app_range = '0x08008000..0x0803DFFF'; config_recovery_page = '0x0803E000'; boot_state_pages = @('0x0803E800', '0x0803F000'); config_page = '0x0803F800'
             product_commit = $productCommit; product_dirty = $productDirty; platform_commit = $platformCommit; platform_dirty = $false

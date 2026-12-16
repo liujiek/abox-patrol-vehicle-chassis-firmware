@@ -151,7 +151,8 @@ def validate(directory: Path, kind: str) -> None:
             raise ValueError("Debug manifest mismatch")
         return
     if (m["product"] != "patrol_vehicle_chassis" or m["configuration"] != "Release" or
-            (m["product_dirty"] and kind != "v3_candidate") or m["platform_dirty"] or m["startup_motion_permit"]):
+            (m["product_dirty"] and kind != "v3_candidate") or m["platform_dirty"] or
+            m.get("startup_motion_permit") is not False):
         raise ValueError("Invalid formal release identity/build state")
     if (m["app_range"] != "0x08008000..0x0803DFFF" or
             m.get("config_recovery_page") != "0x0803E000" or
@@ -174,7 +175,8 @@ def validate_v3_app(manifest: dict, app: bytes) -> None:
             not re.fullmatch(r"patrol-chassis-\d+\.\d+\.\d+-v3", manifest["version"]) or
             re.findall(rb"ABOX_BOARD=([^\0]+)\0", app) != [b"v3"] or
             re.findall(rb"ABOX_MCU=([^\0]+)\0", app) != [b"GD32F105RCT6"] or
-            manifest.get("actuation_enabled") != manifest.get("power_output_enabled")):
+            not isinstance(manifest.get("actuation_enabled"), bool) or
+            manifest.get("actuation_enabled") is not manifest.get("power_output_enabled")):
         raise ValueError("V3 App identity or power gate mismatch")
 
 
@@ -274,9 +276,11 @@ def validate_bundle(directory: Path, version: str, *, staged: bool = False) -> N
                 raise ValueError(f"Firmware variants disagree on {field}")
         manifests[board] = m
     check_pair(manifests["v1"], manifests["v2"])
-    v3 = manifests["v3"]
-    if v3.get("actuation_enabled") is not False or v3.get("power_output_enabled") is not False:
-        raise ValueError("V3 in the versioned bundle must have both outputs disabled")
+    for field in ("steering_executor_compiled", "drive_executor_compiled",
+                  "actuation_enabled", "power_output_enabled"):
+        expected = manifests["v1"].get(field)
+        if not isinstance(expected, bool) or any(m.get(field) is not expected for m in manifests.values()):
+            raise ValueError(f"Firmware variants must share a boolean value for {field}")
 
 
 @contextmanager

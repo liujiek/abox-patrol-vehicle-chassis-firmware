@@ -12,9 +12,11 @@
 | --- | --- | --- |
 | `patrol-chassis-1.0.0-V1.bin` | V1 正式包，GD32 UFS | [V1](../firmware/patrol-chassis-1.0.0/patrol-chassis-1.0.0-V1/release.manifest.json) |
 | `patrol-chassis-1.0.0-V2.bin` | V2 正式包，STM32 UFS | [V2](../firmware/patrol-chassis-1.0.0/patrol-chassis-1.0.0-V2/release.manifest.json) |
-| `patrol-chassis-1.0.0-V3.bin` | V3 台架候选，GD32 NOR，动力与运动输出关闭 | [V3](../firmware/patrol-chassis-1.0.0/patrol-chassis-1.0.0-V3/release.manifest.json) |
+| `patrol-chassis-1.0.0-V3.bin` | V3 台架候选，GD32 NOR，默认编译时允许动力和运动输出 | [V3](../firmware/patrol-chassis-1.0.0/patrol-chassis-1.0.0-V3/release.manifest.json) |
 
-固件源码提交 `1d18113cf5846497d2c023fa8269145acfea6641`，平台子模块 `8e27364b7e45f8d981213e4214d1dcd10199335c`。三版均通过 ARM 构建、分区、栈预算、固件标记和哈希校验。33 项相关主机测试通过，J-Link 离线预检拒绝了六种错板组合。本次未执行实板烧录、实车测试或 OTA。
+三板型默认打包时，V3 与 V1、V2 使用相同的输出许可，三版均保持 `startup_motion_permit=false`。单独运行 `build_release.ps1 -Board v3` 仍默认关闭动力和运动输出。早期同版本的 V3 镜像也关闭了输出，烧录前须核对配套清单中的 `actuation_enabled`、`power_output_enabled` 和 Full 的 SHA-256。
+
+首批 1.0.0 构建使用固件源码提交 `1d18113cf5846497d2c023fa8269145acfea6641`，平台子模块 `8e27364b7e45f8d981213e4214d1dcd10199335c`。三版均通过 ARM 构建、分区、栈预算、固件标记和哈希校验。33 项相关主机测试通过，J-Link 离线预检拒绝了六种错板组合。该次构建未执行实板烧录、实车测试或 OTA。
 
 ## 2026-12-16 V1、V2 正式包与 V3 候选 0.2.115
 
