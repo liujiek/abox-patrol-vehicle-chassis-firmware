@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "product": "patrol_vehicle_chassis",
-  "version": "patrol-chassis-0.2.115-v2",
+  "version": "patrol-chassis-1.0.0-v2",
   "configuration": "Release",
   "board": "v2",
   "hardware": "stm32f105_ec800_v1",
@@ -21,13 +21,13 @@
     "0x0803F000"
   ],
   "config_page": "0x0803F800",
-  "product_commit": "56e713107839887f13fb8c4907e7371c7afc26f8",
+  "product_commit": "1d18113cf5846497d2c023fa8269145acfea6641",
   "product_dirty": false,
   "platform_commit": "8e27364b7e45f8d981213e4214d1dcd10199335c",
   "platform_dirty": false,
   "toolchain": "arm-none-eabi-gcc.exe (Arm GNU Toolchain 14.2.Rel1 (Build arm-14.52)) 14.2.1 20241119",
   "build_options": [
-    "-DPATROL_CHASSIS_APP_VERSION_OVERRIDE=patrol-chassis-0.2.115-v2",
+    "-DPATROL_CHASSIS_APP_VERSION_OVERRIDE=patrol-chassis-1.0.0-v2",
     "-DPATROL_ACTIVE_CAR=0",
     "-DABOX_HARDWARE=stm32f105_ec800_v1",
     "-DABOX_BOARD_VERSION=v2",
@@ -36,7 +36,7 @@
     "-DPATROL_STEERING_EXECUTOR_ENABLED=ON",
     "-DPATROL_DRIVE_EXECUTOR_ENABLED=ON"
   ],
-  "version_marker": "PATROL_VEHICLE_CHASSIS_FW_VERSION=patrol-chassis-0.2.115-v2",
+  "version_marker": "PATROL_VEHICLE_CHASSIS_FW_VERSION=patrol-chassis-1.0.0-v2",
   "flash_ram": {
     "boot": {
       "image_bytes": 32768,
@@ -55,8 +55,8 @@
       "name": "Patrol_Vehicle_Chassis_App.bin",
       "length": 194012,
       "load_address": "0x08008000",
-      "crc32": "857854E2",
-      "sha256": "1605E971C9CFBE9C85B0DE6D05C9EB2D470DB89490180EAD961BECDDD471474D",
+      "crc32": "583B7BAE",
+      "sha256": "DE680B7D7AAB0196F303E56C14C7913788408F5277EC6D1642FD5B7B59D068B2",
       "includes_device_config": false,
       "includes_boot_state": false
     },
@@ -73,8 +73,8 @@
       "name": "Patrol_Vehicle_Chassis_Full.bin",
       "length": 226780,
       "load_address": "0x08000000",
-      "crc32": "3341C16C",
-      "sha256": "052EA3C16A031291829861DCA8608A948E89C539308E99CF92474B4C0B35EB3A",
+      "crc32": "EE02EE20",
+      "sha256": "CF587DAD8264C851AD755288D3FCFECB58279F35557EC350FDF7780D26B27955",
       "includes_device_config": false,
       "includes_boot_state": false
     }

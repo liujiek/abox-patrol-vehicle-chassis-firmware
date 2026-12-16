@@ -250,12 +250,19 @@ def validate_bundle(directory: Path, version: str, *, staged: bool = False) -> N
     names = {b: b if staged else f"{version}-{b.upper()}" for b in boards}
     if not staged and directory.name != version:
         raise ValueError("Firmware folder must match the base version")
-    if {p.name for p in directory.iterdir()} != set(names.values()) or any(
+    expected_entries = set(names.values())
+    if not staged:
+        expected_entries.update(name + ".bin" for name in names.values())
+    if {p.name for p in directory.iterdir()} != expected_entries or any(
             not (directory / name).is_dir() for name in names.values()):
-        raise ValueError("Firmware bundle requires exactly the three matching board directories")
+        raise ValueError("Incomplete or unexpected firmware bundle contents")
     manifests = {}
     for board, name in names.items():
         m = validate_variant(directory / name, board, candidate=board == "v3")
+        if not staged:
+            image = directory / (name + ".bin")
+            if not image.is_file() or digest(image) != digest(directory / name / FULL):
+                raise ValueError(f"Named image differs from the verified Full image for {board}")
         expected = f"{version}-{board}"
         scheme = "boot_v2_nor" if board == "v3" else "boot_v2_ufs"
         if (m["version"] != expected or m.get("ota_scheme") != scheme or
@@ -312,17 +319,23 @@ def publish_bundle(root: Path, stage: Path, version: str) -> None:
     validate_bundle(stage, version, staged=True)
     with publication_lock(dist), tempfile.TemporaryDirectory(dir=root, prefix=".firmware-incoming-") as tmp:
         checked_tree(root, dist)
-        if target.exists():
-            # Never discard files a user added to an existing package.
-            validate_bundle(target, version)
         package, pair = Path(tmp) / version, Path(tmp) / "dist"
         for board in ("v1", "v2", "v3"):
             leaf = package / f"{version}-{board.upper()}"
             shutil.copytree(stage / board, leaf)
+            shutil.copyfile(leaf / FULL, package / (leaf.name + ".bin"))
             if board != "v3":
                 shutil.copytree(leaf, pair / board)
         validate_bundle(package, version)
         validate_release_pair(pair)
+        # Rebuild missing files, but never discard a user's additional files.
+        if target.exists():
+            if not target.is_dir():
+                raise ValueError(f"Expected a firmware directory: {target}")
+            for old in checked_tree(root, target):
+                new = package / old.relative_to(target)
+                if not new.exists() or old.is_dir() != new.is_dir():
+                    raise ValueError(f"Unmanaged entry in firmware package: {old}")
         for board in ("v1", "v2"):
             leaf = package / f"{version}-{board.upper()}"
             for image in leaf.iterdir():

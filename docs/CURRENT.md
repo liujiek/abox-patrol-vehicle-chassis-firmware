@@ -4,6 +4,18 @@
 
 同事接手所需仓库、环境、构建测试、运动许可排查和现场待办见[项目交接与接手指南](operations/项目交接与接手指南.md)。
 
+## 2026-12-16 三板型烧录包 1.0.0
+
+[patrol-chassis-1.0.0](../firmware/patrol-chassis-1.0.0/) 按版本集中保存三份完整烧录镜像。每份 `.bin` 与同名子目录的 Full 逐字节一致，配套的 Boot、App 和清单放在该子目录。具体命令见[选择板型和烧录包](operations/项目交接与接手指南.md#选择板型和烧录包)。
+
+| 整包文件 | 用途 | 清单 |
+| --- | --- | --- |
+| `patrol-chassis-1.0.0-V1.bin` | V1 正式包，GD32 UFS | [V1](../firmware/patrol-chassis-1.0.0/patrol-chassis-1.0.0-V1/release.manifest.json) |
+| `patrol-chassis-1.0.0-V2.bin` | V2 正式包，STM32 UFS | [V2](../firmware/patrol-chassis-1.0.0/patrol-chassis-1.0.0-V2/release.manifest.json) |
+| `patrol-chassis-1.0.0-V3.bin` | V3 台架候选，GD32 NOR，动力与运动输出关闭 | [V3](../firmware/patrol-chassis-1.0.0/patrol-chassis-1.0.0-V3/release.manifest.json) |
+
+固件源码提交 `1d18113cf5846497d2c023fa8269145acfea6641`，平台子模块 `8e27364b7e45f8d981213e4214d1dcd10199335c`。三版均通过 ARM 构建、分区、栈预算、固件标记和哈希校验。33 项相关主机测试通过，J-Link 离线预检拒绝了六种错板组合。本次未执行实板烧录、实车测试或 OTA。
+
 ## 2026-12-16 V1、V2 正式包与 V3 候选 0.2.115
 
 源码提交 `56e713107839887f13fb8c4907e7371c7afc26f8`，平台子模块 `8e27364b7e45f8d981213e4214d1dcd10199335c`。正式制品见 [V1 清单](../dist/v1/release.manifest.json) 和 [V2 清单](../dist/v2/release.manifest.json)。V3 未进入正式发布目录。

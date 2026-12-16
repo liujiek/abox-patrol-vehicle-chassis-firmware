@@ -77,10 +77,21 @@ if ($image.Length -ne $item.Length -or $expected.board -cne $Board -or
     throw "Frozen Boot mismatch for $Board. Check -Board and the selected image."
 }
 
-$manifests = @(Get-ChildItem -LiteralPath $item.DirectoryName -File -Filter '*.manifest.json')
+$manifestDirectory = $item.DirectoryName
+$namedVersion = $null
+if ($Mode -eq 'Full' -and $item.BaseName -match '^(patrol-chassis-[0-9]+\.[0-9]+\.[0-9]+)-(V[123])$') {
+    $baseVersion = $Matches[1]
+    if ($Matches[2] -ine $Board -or $item.Directory.Name -cne $baseVersion) {
+        throw 'Named Full image does not match the selected board or package directory.'
+    }
+    $namedVersion = "$baseVersion-$Board"
+    $manifestDirectory = Join-Path $item.DirectoryName $item.BaseName
+}
+$manifests = @(Get-ChildItem -LiteralPath $manifestDirectory -File -Filter '*.manifest.json')
 if ($manifests.Count -gt 1) { throw 'Ambiguous firmware manifests. Use a single package directory.' }
 $release = $manifests.Count -eq 1 -and $manifests[0].Name -eq 'release.manifest.json'
 $debug = $manifests.Count -eq 1 -and $manifests[0].Name -eq 'debug.manifest.json'
+if ($namedVersion -and !$release) { throw 'Named Full image requires its board manifest.' }
 if ($Board -eq 'v3' -and $Mode -eq 'Full' -and -not $release) {
     throw 'V3 Full requires its matching release.manifest.json in the same board directory.'
 }
@@ -106,6 +117,7 @@ if ($Mode -eq 'Full') {
         throw "App board marker does not match $Board."
     }
     $version = $versions[0].Groups[1].Value
+    if ($namedVersion -and $version -cne $namedVersion) { throw 'Named Full image version mismatch.' }
     if ($debug -and $Board -eq 'v2') {
         $versionPattern = '^patrol-chassis-[0-9]+\.[0-9]+\.[0-9]+(?!.*-(v1|v3|gd)\z)[A-Za-z0-9._+-]*\z'
     }

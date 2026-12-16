@@ -4,3 +4,4 @@ docs/operations/evidence/2026-11-11-power-ledger/final-adapter-observer.py -text
 docs/operations/evidence/2026-11-11-power-ledger/lease-adapter-observer.py -text -diff
 /firmware/**/*.bin -text -diff
 /firmware/**/release.manifest.json text eol=lf
+/dist/*/release.manifest.json text eol=lf

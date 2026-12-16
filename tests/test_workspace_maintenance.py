@@ -148,14 +148,31 @@ class WorkspaceMaintenanceTests(unittest.TestCase):
         store.publish_bundle(self.root, stage, version)
         package = firmware / version
         store.validate_bundle(package, version)
-        self.assertEqual({p.name for p in package.iterdir()}, {f"{version}-V{i}" for i in (1, 2, 3)})
+        self.assertEqual({p.name for p in package.iterdir()},
+                         {f"{version}-V{i}{suffix}" for i in (1, 2, 3) for suffix in ("", ".bin")})
         self.assertEqual({p.name for p in dist.iterdir()}, {"v1", "v2"})
         self.assertEqual(hashes(firmware / previous), saved)
         for board in ("v1", "v2", "v3"):
             files = hashes(package / f"{version}-{board.upper()}")
             self.assertEqual(files, hashes(stage / board))
+            self.assertEqual(store.digest(package / f"{version}-{board.upper()}.bin"), files[store.FULL])
             if board != "v3":
                 self.assertEqual(files, hashes(dist / board))
+
+    def test_named_images_are_checked_and_user_files_are_protected(self):
+        version = "patrol-chassis-1.0.0"
+        stage = self.root / "stage"
+        bundle_stage(stage, version)
+        store.publish_bundle(self.root, stage, version)
+        package = self.root / "firmware" / version
+        (package / f"{version}-V3.bin").write_bytes((package / f"{version}-V1.bin").read_bytes())
+        with self.assertRaisesRegex(ValueError, "Named image"):
+            store.validate_bundle(package, version)
+        note = package / "notes.txt"
+        note.write_text("keep")
+        with self.assertRaisesRegex(ValueError, "Unmanaged entry"):
+            store.publish_bundle(self.root, stage, version)
+        self.assertEqual(note.read_text(), "keep")
 
     def test_versioned_bundle_rejects_mixed_or_incomplete_stages_before_publication(self):
         version = "patrol-chassis-1.0.0"

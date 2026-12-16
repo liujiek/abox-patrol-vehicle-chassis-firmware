@@ -66,6 +66,22 @@ class JLinkBoardTests(unittest.TestCase):
         (folder / FULL).write_bytes(full)
         (folder / MANIFEST).write_text(json.dumps(manifest), encoding="utf-8")
 
+    def test_named_full_uses_its_board_manifest(self):
+        base = "patrol-chassis-1.2.3"
+        package = self.temp / base
+        package.mkdir()
+        board = package / (base + "-V3")
+        self.make_candidate(board)
+        image = package / (board.name + ".bin")
+        image.write_bytes((board / FULL).read_bytes())
+        self.flash(image, "v3")
+        self.flash(image, "v1", "Frozen Boot mismatch")
+        wrong = package / (base + "-V1.bin")
+        wrong.write_bytes(image.read_bytes())
+        self.flash(wrong, "v3", "Named Full image")
+        image.write_bytes(image.read_bytes() + b"\0")
+        self.flash(image, "v3", "Image hash or size mismatch")
+
     def test_existing_releases_and_default_v2(self):
         for board in ("v1", "v2"):
             for name in (BOOT, FULL):
