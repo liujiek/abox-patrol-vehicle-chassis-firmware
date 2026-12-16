@@ -145,7 +145,25 @@ static int test_steering_position_sdo_fallback(void)
     d.sdo_due_ms[1] = 1350U;
     CHECK(PatrolDiagnostics_TakeSdoRead(&d, 1101U, &frame, 1U));
     CHECK(frame.id == 0x601U && frame.data[1] == 0x64U);
+    /* Powered standby: TPDO stops in Pre-Operational. Fall back immediately
+       once, then leave room for the drive fault registers between reads. */
+    d.steering_heartbeat_state = 0x7FU;
+    frame.id = 0x581U;
+    frame.data[0] = 0x43U;
+    PatrolDiagnostics_OnCanFrame(&d, &frame, 1102U);
+    CHECK(d.sdo_due_ms[1] == 1152U);
+    CHECK(!PatrolDiagnostics_TakeSdoRead(&d, 1103U, &frame, 1U));
+    d.drive_heartbeat_seen = 1U;
+    d.drive_heartbeat_state = 0x7FU;
+    d.drive_heartbeat_ms = 1100U;
+    d.sdo_due_ms[5] = 1103U;
+    CHECK(PatrolDiagnostics_TakeSdoRead(&d, 1104U, &frame, 1U));
+    CHECK(d.pending_entry == 5U);
     d.pending_valid = 0U;
+    CHECK(PatrolDiagnostics_TakeSdoRead(&d, 1152U, &frame, 1U));
+    CHECK(d.pending_entry == 1U);
+    d.pending_valid = 0U;
+    /* Recreate the transition with the cursor already on the position entry. */
     d.steering_tpdo_position_ms = 1000U;
     d.sdo_due_ms[1] = 1350U;
     d.next_sdo_entry = 1U;

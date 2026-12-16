@@ -197,6 +197,7 @@ void PatrolCanRemote_OnFrame(const PatrolCanFrame* f, uint32_t received, uint32_
     if (CenterCalibration_IsActive() || PatrolRuntimePort_OtaBusy()) { reply_code=PATROL_CAN_SAFETY; return; }
     if (c->session_active && !owns()) { reply_code=PATROL_CAN_OWNER; return; }
     if (op==PATROL_CAN_POWER_ON) {
+        if (c->fault_pending || c->fault_latched) { reply_code=PATROL_CAN_SAFETY; return; }
         if (c->session_active) { reply_code=PATROL_CAN_OWNER; return; }
         reply_code=VehiclePowerOutput_Set(1) ? PATROL_CAN_OK : PATROL_CAN_UNAVAILABLE;
         return;

@@ -3,6 +3,8 @@
 #include <string.h>
 
 #include "center_calibration.h"
+#include "patrol_runtime.h"
+#include "patrol_runtime_port.h"
 #include "remote_service.h"
 #include "vehicle_power_output.h"
 
@@ -11,24 +13,38 @@
 #define PATROL_PHY_REMOTE_FULL_SCALE      450
 #define PATROL_PHY_REMOTE_MAX_ANGLE_MDEG  25000  /* +/-25 deg, matches keyboard default */
 #define PATROL_PHY_REMOTE_MAX_RPM         CHASSIS_MAX_RPM
-/* Handset inactive -> stop now, power off only after the bounded stop sequence
- * has time to finish. Immediate power-off while an executor is still stopping
- * would trip an execution fault. */
-#define PATROL_PHY_REMOTE_POWER_OFF_GRACE_MS 3000U
-
 static uint32_t control_seq;
 static uint8_t armed;
-static uint32_t power_off_deadline_ms;   /* 0 = no pending power-off */
-static uint8_t last_enable;              /* previous switch-frame enable; nonzero = active */
-static uint8_t powered_by_remote;        /* this module commanded power-on */
+static uint8_t last_enable;
+static uint8_t release_required;
+static uint8_t waiting_for_stop;
 static uint8_t switch_seen;
 static uint32_t last_switch_ms;
 
 // 检查实体 T12 是否持有当前共享控制会话。必须同时存在活动会话且 session_id 匹配 phy-remote，避免停止或续租其他控制方的会话。
-static uint8_t owns(void)
+static uint8_t owns(const ChassisControl* c)
 {
-    const ChassisControl* c = RemoteService_State();
     return c->session_active && !strcmp(c->session_id, PATROL_PHY_REMOTE_SESSION);
+}
+
+// 续租与周期检查使用同一门禁，避免 STOP 与下一次 Tick 之间的摇杆帧重新使能。
+static uint8_t lease_valid(const ChassisControl* c, uint32_t now_ms)
+{
+    return switch_seen && (uint32_t)(now_ms - last_switch_ms) < PATROL_PHY_REMOTE_LEASE_MS &&
+        VehiclePowerOutput_IsOn() && owns(c) && c->enable_request &&
+        (int32_t)(now_ms - c->lease_deadline_ms) < 0 && ChassisControl_SafetyReady(c, now_ms);
+}
+
+// 故障停机和维护分别管理动力。拒绝整个开启沿，避免周期帧在复位后自行上电。
+static uint8_t handset_blocked(const ChassisControl* c)
+{
+    if (c->fault_pending || c->fault_latched || c->feedback.motion_inhibited ||
+        CenterCalibration_IsActive() || (c->session_active && !owns(c))) {
+        armed = last_enable = 0U;
+        release_required = 1U;
+        return 1U;
+    }
+    return 0U;
 }
 
 // 撤销实体遥控目标并释放其本地武装状态。通过统一 stop 仲裁清除目标，后续执行器负责有序停机；本函数不直接操作驱动器寄存器。
@@ -37,7 +53,9 @@ static void stop_remote(uint32_t now_ms)
     /* "stop" always takes effect and releases our session; targets go to zero
      * and the shared executor performs its bounded stop sequence. */
     (void)RemoteService_ApplyLocal("stop", PATROL_PHY_REMOTE_SESSION, 0, 0, 0, 0, now_ms);
-    armed = 0U;
+    armed = last_enable = 0U;
+    waiting_for_stop = 1U;
+    release_required = 1U;
 }
 
 // 将 T12 有符号摇杆量换算为转向目标。按满量程 450 映射到正负 25000 mdeg，并钳位异常超幅输入。
@@ -63,81 +81,60 @@ static int16_t map_rpm(int16_t raw)
     return (int16_t)value;
 }
 
-// 重置 T12 接收、会话武装和延迟下电状态。初始 A 视为关闭，首次有效开启帧形成上升沿；不自动建立运动目标。
+// 清空 T12 接收和接管状态。首次有效 A 开启帧仍可请求上电。
 void PatrolPhyRemote_Init(void)
 {
     control_seq = 0U;
     armed = 0U;
-    power_off_deadline_ms = 0U;
-    last_enable = 0U;   /* 0 = inactive; first nonzero frame is a rising edge */
-    powered_by_remote = 0U;
+    last_enable = release_required = waiting_for_stop = 0U;
     switch_seen = 0U;
     last_switch_ms = 0U;
 }
 
-// 处理 T12 开关与摇杆帧并提交共享控制请求。校验 8 字节长度、100 ms 接收时效及开关帧顺序；A 控制使能和延迟下电，B 字节不执行动作，摇杆必须有新鲜开关流和有效会话。
+// A 关闭撤销运动并禁止回中，保留动力输出。B 字节不执行动作。
 uint8_t PatrolPhyRemote_OnFrame(const PatrolCanFrame* frame, uint32_t received_ms, uint32_t now_ms)
 {
     if (frame == 0) return 0U;
 
     if (frame->id != PATROL_PHY_REMOTE_SWITCH_ID && frame->id != PATROL_PHY_REMOTE_JOYSTICK_ID)
         return 0U;
-    /* Reject queued old switch frames before updating enable state. */
-    if (frame->dlc != 8U || (uint32_t)(now_ms - received_ms) > 100U)
+    /* Neither an old switch nor a queued stick sample may cross an A edge. */
+    if (frame->dlc != 8U || (uint32_t)(now_ms - received_ms) > 100U ||
+        (switch_seen && (int32_t)(received_ms - last_switch_ms) < 0))
         return 1U;
-
-    if (RemoteService_State()->feedback.motion_inhibited) {
-        /* Maintenance owns power. Require a new OFF/ON edge after it exits. */
-        armed = powered_by_remote = 0U;
-        power_off_deadline_ms = 0U;
-        switch_seen |= 2U; /* bit 1: require a new release after maintenance */
-        if (frame->id == PATROL_PHY_REMOTE_SWITCH_ID) {
-            switch_seen = 3U; last_switch_ms = received_ms; last_enable = frame->data[2];
-        }
-        return 1U;
-    }
-    if ((switch_seen & 2U) != 0U) {
-        if (frame->id != PATROL_PHY_REMOTE_SWITCH_ID || frame->data[2] != 0U) return 1U;
-        switch_seen = 1U;
-        last_enable = 0U;
-    }
 
     if (frame->id == PATROL_PHY_REMOTE_SWITCH_ID) {
-        if (frame->dlc == 8U) {
-            if (switch_seen && (int32_t)(received_ms - last_switch_ms) < 0) return 1U;
-            switch_seen = 1U;
-            last_switch_ms = received_ms;
-            /* B (data[3]) is reserved and has no control action. */
-            /* byte2 = channel A = handset enable (nonzero = active, 0 = inactive). */
-            uint8_t enable = frame->data[2];
-            uint8_t was_active = (last_enable != 0U);
-            uint8_t active = (enable != 0U);
-            last_enable = enable;
-            if (active) {
-                if (!was_active) {
-                    /* Rising edge: cancel any pending power-off and power on.
-                     * Claim power ownership only when this module switched the
-                     * output on, so it never steals a web/keyboard power-off. */
-                    power_off_deadline_ms = 0U;
-                    if (!VehiclePowerOutput_IsOn() && VehiclePowerOutput_Set(1U))
-                        powered_by_remote = 1U;
-                }
-                /* Acquire the shared session; retry each switch frame until it
-                 * succeeds. Targets stay zero until a joystick frame renews. */
-                if (!armed &&
-                    RemoteService_ApplyLocal("acquire", PATROL_PHY_REMOTE_SESSION,
-                                             ++control_seq, PATROL_PHY_REMOTE_LEASE_MS,
-                                             0, 0, now_ms)) {
-                    armed = 1U;
-                }
-            } else if (was_active) {
-                /* Falling edge: fail-closed stop, then power off after the
-                 * bounded stop sequence finishes. */
-                if (armed || owns())
-                    stop_remote(now_ms);
-                if (powered_by_remote)
-                    power_off_deadline_ms = now_ms + PATROL_PHY_REMOTE_POWER_OFF_GRACE_MS;
+        switch_seen = 1U;
+        last_switch_ms = received_ms;
+    }
+    const ChassisControl* c = RemoteService_State();
+    if (handset_blocked(c)) return 1U;
+    if (frame->id == PATROL_PHY_REMOTE_SWITCH_ID) {
+        if (frame->data[2] == 0U) {
+            /* Also inhibit centering if A is released during power-up, before acquire. */
+            if (last_enable) stop_remote(now_ms);
+            release_required = 0U;
+            return 1U;
+        }
+        if (release_required) return 1U;
+        if (!last_enable) {
+            /* The recovery gate needs powered samples. An active Bus-Off
+             * blocks power; the full gate still blocks acquire and renew. */
+            if ((waiting_for_stop && !PatrolRuntime_MaintenanceReady()) ||
+                c->feedback.ota_busy || PatrolRuntimePort_OtaBusy() ||
+                PatrolRuntimePort_CanBusOffActive() ||
+                (!VehiclePowerOutput_IsOn() && !VehiclePowerOutput_Set(1U))) {
+                release_required = 1U;
+                return 1U;
             }
+            waiting_for_stop = 0U;
+            last_enable = 1U;
+        }
+        /* A fresh ON may need several frames for power and feedback to become ready. */
+        if (!armed && VehiclePowerOutput_IsOn() &&
+            RemoteService_ApplyLocal("acquire", PATROL_PHY_REMOTE_SESSION,
+                                     ++control_seq, PATROL_PHY_REMOTE_LEASE_MS, 0, 0, now_ms)) {
+            armed = 1U;
         }
         return 1U;
     }
@@ -149,8 +146,8 @@ uint8_t PatrolPhyRemote_OnFrame(const PatrolCanFrame* frame, uint32_t received_m
         if (last_enable && switch_seen == 1U &&
             (uint32_t)(now_ms - last_switch_ms) < PATROL_PHY_REMOTE_LEASE_MS)
             RemoteService_CollisionJoystick(raw_steer, raw_throttle, received_ms, now_ms);
-        if (frame->dlc == 8U && armed) {
-            if (!switch_seen || (uint32_t)(now_ms - last_switch_ms) >= PATROL_PHY_REMOTE_LEASE_MS) {
+        if (armed) {
+            if (!lease_valid(c, now_ms)) {
                 stop_remote(now_ms);
                 return 1U;
             }
@@ -167,29 +164,12 @@ uint8_t PatrolPhyRemote_OnFrame(const PatrolCanFrame* frame, uint32_t received_m
     return 0U;
 }
 
-// 周期检查 T12 租约、开关流和安全条件。通信不健康、标定占用、会话丢失或门禁失败即撤目标；A 关闭后的下电请求按既有停车宽限时间处理。
+// 周期检查 T12 租约、开关流和安全条件。正常停车不切断动力。
 void PatrolPhyRemote_Tick(uint32_t now_ms, uint8_t transport_healthy)
 {
-    const ChassisControl* c;
-    if (RemoteService_State()->feedback.motion_inhibited) {
-        armed = powered_by_remote = 0U;
-        power_off_deadline_ms = 0U;
-        switch_seen |= 2U;
-        return;
-    }
-    if (power_off_deadline_ms != 0U &&
-        (int32_t)(now_ms - power_off_deadline_ms) >= 0) {
-        (void)VehiclePowerOutput_Set(0U);
-        power_off_deadline_ms = 0U;
-        powered_by_remote = 0U;
-    }
-    if (!armed) return;
-    c = RemoteService_State();
-    if (!transport_healthy || !switch_seen ||
-        (uint32_t)(now_ms - last_switch_ms) >= PATROL_PHY_REMOTE_LEASE_MS ||
-        CenterCalibration_IsActive() || !owns() ||
-        !c->enable_request || (int32_t)(now_ms - c->lease_deadline_ms) >= 0 ||
-        !ChassisControl_SafetyReady(c, now_ms)) {
+    const ChassisControl* c = RemoteService_State();
+    if (handset_blocked(c) || !armed) return;
+    if (!transport_healthy || !lease_valid(c, now_ms)) {
         stop_remote(now_ms);
     }
 }

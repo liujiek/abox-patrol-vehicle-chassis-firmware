@@ -15,7 +15,7 @@ class FaultStopRuntimeTests(unittest.TestCase):
                    'chassis_control.c', 'bench_steering.c', 'bench_drive.c',
                    'steering_angle.c', 'patrol_canopen.c', 'patrol_auto_center.c']
         if real_diagnostics:
-            sources.append('patrol_diagnostics.c')
+            sources.extend(['patrol_diagnostics.c', 'patrol_phy_remote.c'])
         with tempfile.TemporaryDirectory(prefix='patrol-fault-stop-') as directory:
             binary = Path(directory) / 'fault_stop.exe'
             command = [shutil.which('gcc') or 'gcc', '-std=c11', '-Wall', '-Wextra',

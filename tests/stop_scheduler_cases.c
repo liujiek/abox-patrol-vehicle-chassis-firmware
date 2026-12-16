@@ -16,6 +16,8 @@ static void reset_fixture(void)
 {
     BenchSteering_Init(&g_motion.bench); BenchDrive_Init(&g_motion.drive);
     PatrolDiagnostics_Init(&g_motion.diagnostics);
+    PatrolDiagnostics_OnEncoderConfig(&g_motion.diagnostics, (uint16_t[3]){5, 1, 1}, 990);
+    PatrolDiagnostics_OnEncoderCount(&g_motion.diagnostics, 0, 990);
     g_motion.diagnostics.steering_heartbeat_seen = g_motion.diagnostics.drive_heartbeat_seen = 1;
     g_motion.diagnostics.steering_heartbeat_state = g_motion.diagnostics.drive_heartbeat_state = 5;
     g_motion.diagnostics.steering_heartbeat_ms = g_motion.diagnostics.drive_heartbeat_ms = 1000;
@@ -32,7 +34,7 @@ static void reset_fixture(void)
     g_motion.bench_turn = 1; g_motion.drive_turn = 0;
 }
 
-static void reply(PatrolCanFrame f, uint32_t now, uint8_t never_disable)
+static void reply_status(PatrolCanFrame f, uint32_t now, uint16_t steering, uint16_t drive)
 {
     uint16_t index = f.data[1] | (uint16_t)f.data[2] << 8;
     if (f.id == 0) return;
@@ -40,13 +42,87 @@ static void reply(PatrolCanFrame f, uint32_t now, uint8_t never_disable)
     f.id -= 0x80;
     f.data[0] = read ? (index == 0x6041 ? 0x4B : 0x43) : 0x60;
     memset(f.data + 4, 0, 4);
-    if (read && index == 0x6041) f.data[4] = (f.id == 0x581 && (never_disable || now < 1100)) ? 0x27 : 0x21;
+    if (read && index == 0x6041) {
+        uint16_t status = f.id == 0x581 ? steering : drive;
+        f.data[4] = (uint8_t)status;
+        f.data[5] = (uint8_t)(status >> 8);
+    }
     PatrolRuntime_OnCanFrame(&f, now);
+}
+
+static void reply(PatrolCanFrame f, uint32_t now, uint8_t never_disable)
+{
+    reply_status(f, now, (never_disable || now < 1100) ? 0x27 : 0x21, 0x21);
+}
+
+/* Both axes enter STOPPING together. Node 1 acknowledges shutdown but
+ * continues to report 0x2237. Node 2 must still receive both zero targets,
+ * collect three independent speed pairs and disable before Node 1 times out. */
+static void test_dual_stop(uint8_t diagnostics_due)
+{
+    PatrolCanFrame f, other;
+    uint8_t owner, zero_writes = 0, drive_shutdown = 0, steering_reads = 0;
+    PatrolDiagnostics* d = &g_motion.diagnostics;
+    reset_fixture();
+    g_motion.drive.phase = BENCH_ACTIVE;
+    g_motion.drive.applied = g_motion.drive.applied_left = g_motion.drive.applied_right = 500;
+    BenchDrive_Stop(&g_motion.drive, 1000, 0);
+    g_motion.drive_turn = 1U; /* Left over from the preceding motion command. */
+    g_motion.bench_turn = 0U;
+    if (!diagnostics_due) {
+        /* Force the fallback dispatch path until the first feedback is due. */
+        d->drive_status_ms = 990;
+        for (unsigned i = 0; i < PATROL_DIAG_SDO_ENTRY_COUNT; ++i) d->sdo_due_ms[i] = 1040U;
+    }
+    for (uint32_t now = 1000; now < 1500; now += 10) {
+        BenchSteering_Tick(&g_motion.bench, now, 0, 1, 0, 0);
+        BenchDrive_Tick(&g_motion.drive, now, 0, 1, 0, d->left_actual_rpm,
+                        d->right_actual_rpm, d->left_rpm_ms, d->right_rpm_ms);
+        assert(g_motion.bench.phase == BENCH_STOPPING && !g_motion.drive.fault);
+        PatrolDiagnosticsSnapshot s;
+        PatrolDiagnostics_Snapshot(d, now, &s);
+        assert(s.drive_status_fresh && s.steering_status_fresh &&
+               s.drive_feedback_fresh && s.steering_feedback_fresh);
+        assert(PatrolRuntime_Take(now, &f, &owner));
+        if (now == 1000) {
+            assert(owner == 1 && f.id == 0x601 && f.data[1] == 0x40 && f.data[4] == 6);
+        } else if (now == 1010 && diagnostics_due) {
+            assert(owner == 0 && f.id == 0x602 && f.data[1] == 0x41);
+        }
+        if (!f.id) {
+            assert(owner == 2 && f.data[0] == 0x80 && f.data[1] == 2 && drive_shutdown);
+            continue;
+        }
+        assert(!take(now + 1, &other)); /* Never open a second SDO transaction. */
+        if (owner == 1 && f.data[0] == 0x40) ++steering_reads;
+        if (owner == 2 && f.data[0] != 0x40) {
+            assert(f.id == 0x602);
+            if (f.data[1] == 0xFF) {
+                assert(zero_writes < 2 && f.data[2] == (zero_writes ? 0x68 : 0x60));
+                assert(f.data[0] == 0x23 && !memcmp(f.data + 4, (uint8_t[4]){0}, 4));
+                /* 10 ms ticks and 5 ms replies, with or without competing diagnostics. */
+                uint32_t slot = diagnostics_due ? 20U : 10U;
+                assert(now <= 1000U + (zero_writes ? 3U : 1U) * slot);
+                ++zero_writes;
+            } else {
+                assert(zero_writes == 2 && !drive_shutdown && g_motion.drive.confirmations == 3);
+                assert(f.data[1] == 0x40 && f.data[2] == 0x60 && f.data[4] == 6);
+                drive_shutdown = 1;
+            }
+        }
+        reply_status(f, now + 5, 0x2237, drive_shutdown ? 0x1011 : 0x1037);
+    }
+    assert(zero_writes == 2 && drive_shutdown && g_motion.drive.phase == BENCH_IDLE);
+    assert(steering_reads && g_motion.bench.stop_ms == 1000);
+    BenchSteering_Tick(&g_motion.bench, 1500, 0, 1, 0, 0);
+    assert(g_motion.bench.phase == BENCH_FAULT && g_motion.bench.fault == 3);
 }
 
 int main(void)
 {
     PatrolCanFrame f;
+    test_dual_stop(1);
+    test_dual_stop(0);
     /* Near-expiry feedback wins the next CAN slot over queued motion writes. */
     reset_fixture();
     g_motion.bench.phase = BENCH_ACTIVE;
@@ -99,6 +175,9 @@ int main(void)
     assert(take(1180, &f)); reply(f, 1181, 0);
     assert(BenchSteering_StopFinishReady(&g_motion.bench));
     assert(!g_motion.bench_turn);
+    g_motion.drive.phase = BENCH_ACTIVE;
+    BenchDrive_Stop(&g_motion.drive, 1182, 0);
+    assert(g_motion.drive_turn);
     BenchSteering_Tick(&g_motion.bench, 1200, 0, 1, 0, 0);
     assert(take(1200, &f));
     assert(f.id == 0 && f.data[0] == 0x80 && g_motion.bench.phase == BENCH_IDLE);
@@ -149,7 +228,17 @@ int main(void)
     mock_control.session_active = mock_control.enable_request = 0U;
     mock_control.stop_reason = CHASSIS_STOP_EXPLICIT;
     mock_control.lease_deadline_ms = 0U;
+    /* Stale selection from a prior stop must not move a new shutdown behind
+       a diagnostic or the previous axis' next request. */
+    g_motion.diagnostics.stop_priority = g_motion.drive_turn = 1U;
+    g_motion.bench_turn = mock_sent = 0U;
     PatrolRuntime_Tick();
+    assert(g_motion.bench.pending && g_motion.bench.index == 0x6040 && !g_motion.bench.read);
+    assert(!g_motion.drive.pending && !g_motion.diagnostics.pending_valid);
+#if PATROL_STEERING_EXECUTOR_ENABLED
+    assert(mock_sent == 1 && mock_last_frame.id == 0x601 &&
+           mock_last_frame.data[1] == 0x40 && mock_last_frame.data[4] == 6);
+#endif
     assert(g_motion.bench.phase == BENCH_STOPPING);
     assert(g_motion.drive.phase == BENCH_STOPPING);
     assert(!g_motion.bench.cut_power && !g_motion.drive.cut_power);

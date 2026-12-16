@@ -357,18 +357,15 @@ uint8_t PatrolDiagnostics_TakeSdoRead(PatrolDiagnostics* diagnostics, uint32_t n
         if (diagnostics->motion_priority && index >= 7U) continue;
         const PatrolSdoEntry* entry = &g_sdo_entries[index];
         if (!sdo_node_ready(diagnostics, entry->node, now_ms)) continue;
-        uint8_t gated = (uint8_t)(index == 1U &&
+        uint8_t tpdo_expired = (uint8_t)(index == 1U &&
             diagnostics->steering_tpdo_position_ms != 0U &&
             !fresh(1U, diagnostics->steering_tpdo_position_ms, now_ms,
                    PATROL_STEERING_TPDO_FRESH_MS));
-        if (!gated && !due(now_ms, diagnostics->sdo_due_ms[index])) continue;
-        diagnostics->pending_valid = 1U;
-        diagnostics->pending_entry = index;
-        diagnostics->pending_retry = 0U;
-        diagnostics->pending_sent_ms = now_ms;
-        diagnostics->next_sdo_entry = (uint8_t)((index + 1U) % PATROL_DIAG_SDO_ENTRY_COUNT);
-        *frame = PatrolCanopen_SdoRead(entry->node, entry->index, entry->subindex);
-        return 1U;
+        if (!tpdo_expired && !due(now_ms, diagnostics->sdo_due_ms[index])) continue;
+        /* On entry to Pre-Operational only the first fallback may bypass
+         * the due time. Keep the actual position sample timestamp intact. */
+        if (tpdo_expired) diagnostics->steering_tpdo_position_ms = 0U;
+        return take_entry(diagnostics, index, now_ms, frame);
     }
     return 0U;
 }

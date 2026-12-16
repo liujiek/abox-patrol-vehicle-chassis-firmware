@@ -292,6 +292,28 @@ uint32_t PatrolRuntime_ApplyCut(uint32_t now)
     return now;
 }
 
+// 双轴停车时，转向先发 shutdown，等待撤使能期间与行走停车轮转，避免状态轮询阻塞双轮零速。
+// 转向已确认撤使能时优先发收尾 NMT。返回 1 表示转向，2 表示行走，0 表示无可用请求。
+static uint8_t take_executor_turn(uint32_t now, PatrolCanFrame* request)
+{
+    const uint8_t drive_allowed = g_motion.bench.phase != BENCH_STOPPING || g_motion.drive.phase == BENCH_STOPPING;
+    const uint8_t drive_first = drive_allowed && g_motion.drive_turn &&
+        !BenchSteering_StopFinishReady(&g_motion.bench);
+    if (drive_first && BenchDrive_Take(&g_motion.drive, now, request)) {
+        g_motion.drive_turn = 0U;
+        return 2U;
+    }
+    if (BenchSteering_Take(&g_motion.bench, now, request)) {
+        g_motion.drive_turn = 1U;
+        return 1U;
+    }
+    if (drive_allowed && !drive_first && BenchDrive_Take(&g_motion.drive, now, request)) {
+        g_motion.drive_turn = 0U;
+        return 2U;
+    }
+    return 0U;
+}
+
 // 在执行器和只读诊断之间仲裁下一个 CAN 请求。通过 owner 标识报文归属，维持运动期间事务优先级与交替读取；返回报文仅表示选中，真正发送前仍须复核授权。
 uint8_t PatrolRuntime_Take(uint32_t now, PatrolCanFrame* request, uint8_t* owner)
 {
@@ -326,22 +348,17 @@ uint8_t PatrolRuntime_Take(uint32_t now, PatrolCanFrame* request, uint8_t* owner
          */
         return have_request;
     }
+    /* Start each stop with steering shutdown, regardless of the previous turn. */
+    if (g_motion.bench.phase == BENCH_STOPPING && !g_motion.diagnostics.stop_priority) {
+        g_motion.bench_turn = 1U;
+        g_motion.drive_turn = 0U;
+    }
     /* Alternate execution and diagnostics, never overlap pending transactions. */
     g_motion.diagnostics.stop_priority = g_motion.bench.phase == BENCH_STOPPING;
     if (!g_motion.diagnostics.pending_valid && !g_motion.bench.pending && !g_motion.drive.pending &&
         (g_motion.bench_turn || BenchSteering_StopFinishReady(&g_motion.bench))) {
-        if (g_motion.drive_turn && g_motion.bench.phase != BENCH_STOPPING) {
-            have_request = BenchDrive_Take(&g_motion.drive, now, request);
-            if (have_request) { bench_frame = 2; g_motion.drive_turn = 0; }
-        }
-        if (!have_request) {
-            have_request = BenchSteering_Take(&g_motion.bench, now, request);
-            if (have_request) { bench_frame = 1; g_motion.drive_turn = 1; }
-        }
-        if (!have_request) {
-            have_request = BenchDrive_Take(&g_motion.drive, now, request);
-            if (have_request) { bench_frame = 2; g_motion.drive_turn = 0; }
-        }
+        bench_frame = take_executor_turn(now, request);
+        have_request = bench_frame != 0U;
         if (have_request) g_motion.bench_turn = 0;
     }
     if (!have_request && !g_motion.bench.pending && !g_motion.drive.pending) {
@@ -358,18 +375,8 @@ uint8_t PatrolRuntime_Take(uint32_t now, PatrolCanFrame* request, uint8_t* owner
         if (have_request) g_motion.bench_turn = 1;
     }
     if (!have_request && !g_motion.diagnostics.pending_valid && !g_motion.bench.pending && !g_motion.drive.pending) {
-        if (g_motion.drive_turn && g_motion.bench.phase != BENCH_STOPPING) {
-            have_request = BenchDrive_Take(&g_motion.drive, now, request);
-            if (have_request) { bench_frame = 2; g_motion.drive_turn = 0; }
-        }
-        if (!have_request) {
-            have_request = BenchSteering_Take(&g_motion.bench, now, request);
-            if (have_request) { bench_frame = 1; g_motion.drive_turn = 1; }
-        }
-        if (!have_request) {
-            have_request = BenchDrive_Take(&g_motion.drive, now, request);
-            if (have_request) { bench_frame = 2; g_motion.drive_turn = 0; }
-        }
+        bench_frame = take_executor_turn(now, request);
+        have_request = bench_frame != 0U;
     }
     *owner = bench_frame;
     return have_request;
@@ -743,8 +750,8 @@ void PatrolRuntime_Tick(void)
                 g_motion.diagnostics.pending_valid = 0;
                 PatrolRuntimePort_AbortCanTx();
                 g_motion.bench_transport_stopped = 1;
-                /* Send shutdown first, then alternate confirmation and safety reads. */
-                g_motion.bench_turn = 1;
+                /* The first available turn must start a new shutdown sequence. */
+                g_motion.diagnostics.stop_priority = 0U;
             }
         } else g_motion.bench_transport_stopped = 0;
     }

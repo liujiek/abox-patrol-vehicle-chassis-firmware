@@ -399,6 +399,7 @@ int RemoteService_PowerOnPrepared(uint32_t generation, uint8_t *power_on)
     if (!power_on) return -1;
     taskENTER_CRITICAL();
     if (!g_remote_initialized || g_control.feedback.motion_inhibited ||
+        g_control.fault_pending || g_control.fault_latched ||
         VehiclePowerOutput_StopGeneration() != generation || OtaService_IsBusy()) result = -2;
     else if (!VehiclePowerOutput_IsAvailable()) result = 0;
     else if (!VehiclePowerOutput_Set(1U)) result = -1;

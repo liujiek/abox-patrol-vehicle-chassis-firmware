@@ -32,8 +32,9 @@ uint64_t ABoxMqttV4_IdempotencyProtectUntil(uint64_t e UNUSED)
 { assert(!"CAN2 must not require network replay cache"); return 0; }
 
 static uint32_t now;
-static uint8_t center_active, ota, reset_allowed;
+static uint8_t center_active, ota, reset_allowed, bus_off_active;
 uint8_t OtaService_IsBusy(void) { return ota; }
+uint8_t PatrolRuntimePort_CanBusOffActive(void) { return bus_off_active; }
 static uint8_t maintenance_busy;
 uint8_t PatrolRuntime_MaintenanceReady(void) { return !maintenance_busy; }
 static uint8_t cal_phase, cal_reason;
@@ -81,7 +82,8 @@ uint8_t CenterCalibration_Cancel(const char* id)
 }
 uint8_t PatrolRuntimePort_OtaBusy(void) { return ota; }
 /* This protocol-only fixture compiles no motor transport. */
-uint8_t PatrolRuntime_RequestFaultStop(void) { return 0U; }
+static uint8_t defer_fault_stop;
+uint8_t PatrolRuntime_RequestFaultStop(void) { return defer_fault_stop; }
 uint8_t PatrolRuntime_ResetFault(void)
 {
     if (VehiclePowerOutput_IsOn() || ota || !reset_allowed) return 0;
@@ -97,7 +99,7 @@ static void healthy(void)
 }
 static void init(void)
 {
-    now=1000; center_active=ota=0; reset_allowed=1;
+    now=1000; center_active=ota=maintenance_busy=defer_fault_stop=bus_off_active=0; reset_allowed=1;
     memset(&config,0,sizeof(config)); config.calibrated=1;
     VehiclePowerOutput_Init(write_power); assert(VehiclePowerOutput_Set(1));
     RemoteService_SetDriveBrake(0);
@@ -211,7 +213,7 @@ static void physical_b_ignored_cases(void)
     assert(PatrolPhyRemote_OnFrame(&f,now-1,now) && state()->enable_request);
     now+=10; switches(0,1);
     assert(!state()->enable_request && state()->target_rpm==0 && VehiclePowerOutput_IsOn());
-    now+=3000; PatrolPhyRemote_Tick(now,1); assert(!VehiclePowerOutput_IsOn());
+    now+=3000; PatrolPhyRemote_Tick(now,1); assert(VehiclePowerOutput_IsOn());
     init(); switches(1,1); joystick(450,180);
     for(unsigned n=0;n<2;n++) {
         now+=100; healthy(); joystick(450,180); assert(state()->enable_request);
@@ -228,6 +230,119 @@ static void physical_b_ignored_cases(void)
     RemoteService_SafetyTick(now); switches(1,0); joystick(450,180);
     assert(!state()->enable_request && state()->target_rpm==0);
 }
+static void handset_stop_cases(void)
+{
+    /* A is a motion permission. OFF must not change the supply at any delay. */
+    init(); VehiclePowerOutput_Set(0); switches(0,0);
+    assert(!VehiclePowerOutput_IsOn());
+    switches(2,0); healthy(); joystick(225,180);
+    assert(state()->enable_request && state()->target_rpm && state()->target_steering_mdeg);
+    now+=40; switches(0,0);
+    assert(state()->stop_reason==CHASSIS_STOP_EXPLICIT && state()->auto_center_inhibited);
+    assert(!state()->enable_request && !state()->session_active);
+    assert(!state()->target_steering_mdeg && !state()->target_rpm && !state()->requested_rpm);
+    for (unsigned n=0; n<200; ++n) {
+        now+=40; healthy(); switches(0,0); joystick(450,450); PatrolPhyRemote_Tick(now,1);
+        assert(VehiclePowerOutput_IsOn() && !state()->session_active && !state()->enable_request);
+        assert(!state()->target_rpm && !state()->target_steering_mdeg && state()->auto_center_inhibited);
+    }
+    switches(2,0); assert(state()->session_active && state()->enable_request);
+    assert(!state()->target_rpm && !state()->target_steering_mdeg);
+    PatrolCanFrame old_stick={PATROL_PHY_REMOTE_JOYSTICK_ID,8,{180,0,0,0,225,0,0,0}};
+    assert(PatrolPhyRemote_OnFrame(&old_stick,now-20,now));
+    assert(!state()->target_rpm && !state()->target_steering_mdeg);
+
+    /* An early ON is discarded, not queued for when the two executors finish. */
+    switches(0,0); maintenance_busy=1;
+    now+=40; healthy(); switches(2,0); joystick(450,450);
+    assert(!state()->session_active && VehiclePowerOutput_IsOn());
+    maintenance_busy=0; now+=40; healthy(); switches(2,0); joystick(450,450);
+    assert(!state()->session_active && !state()->enable_request);
+    PatrolCanFrame old_off={PATROL_PHY_REMOTE_SWITCH_ID,8,{0}};
+    PatrolPhyRemote_OnFrame(&old_off,now-20,now);
+    switches(2,0); assert(!state()->session_active);
+    switches(0,0); switches(2,0); joystick(225,0);
+    assert(state()->session_active && state()->target_rpm==1000);
+    switches(0,0);
+    assert(send(PATROL_CAN_POWER_OFF,10,0,0)==PATROL_CAN_OK);
+    now+=4000; PatrolPhyRemote_Tick(now,1);
+    assert(!VehiclePowerOutput_IsOn());
+
+    /* A may be released while waiting for fresh feedback, before acquire. */
+    init(); VehiclePowerOutput_Set(0); now+=500; switches(2,0);
+    assert(VehiclePowerOutput_IsOn() && !state()->session_active);
+    switches(0,0); healthy();
+    assert(state()->auto_center_inhibited && VehiclePowerOutput_IsOn());
+
+    /* No Tick between a keyboard STOP and the next stick sample. */
+    init(); switches(2,0); joystick(225,180);
+    assert(send(PATROL_CAN_STOP,11,0,0)==PATROL_CAN_OK);
+    joystick(450,450); switches(2,0); joystick(450,450);
+    assert(!state()->session_active && !state()->enable_request && state()->auto_center_inhibited);
+    assert(!state()->target_rpm && !state()->target_steering_mdeg && VehiclePowerOutput_IsOn());
+
+    /* Renew cannot extend an expired lease even if the switch stream is fresh. */
+    init(); switches(2,0); joystick(225,180);
+    now+=PATROL_PHY_REMOTE_LEASE_MS; healthy(); switches(2,0); joystick(450,450);
+    assert(!state()->session_active && !state()->enable_request);
+    puts("PASS T12 OFF holds power, blocks motion/centering and rejects early re-enable");
+}
+
+static void handset_other_owner_cases(void)
+{
+    init(); switches(2,0); joystick(225,180); switches(0,0);
+    now+=1000; healthy();
+    assert(send(PATROL_CAN_ARM,1,0,0)==PATROL_CAN_OK);
+    assert(send(PATROL_CAN_TARGET,2,120,3000)==PATROL_CAN_OK);
+    switches(0,0); joystick(-450,-450); PatrolPhyRemote_Tick(now,1);
+    assert(state()->enable_request && state()->target_rpm==120 && state()->target_steering_mdeg==3000);
+    assert(send(PATROL_CAN_STOP,3,0,0)==PATROL_CAN_OK);
+
+    /* Exercise the shared session used by non-keyboard owners, without MQTT transport. */
+    assert(RemoteService_ApplyLocal("acquire","other-owner",1,300,200,8000,now));
+    switches(0,0); joystick(-450,-450); PatrolPhyRemote_Tick(now,1);
+    assert(!strcmp(state()->session_id,"other-owner") && state()->enable_request);
+    assert(state()->target_rpm==200 && state()->target_steering_mdeg==8000);
+    assert(VehiclePowerOutput_IsOn());
+    puts("PASS T12 OFF leaves the keyboard and other owners independent");
+}
+
+static void fault_power_cases(void)
+{
+    uint8_t on;
+    init(); VehiclePowerOutput_Set(0); switches(2,0); healthy(); joystick(0,0);
+    now+=40; switches(0,0);
+    defer_fault_stop=1; RemoteService_ExecutionFault();
+    assert(state()->fault_pending && !state()->fault_latched);
+    for (unsigned n=0; n<2; ++n) {
+        /* Test the interlock even when a new power request has a current generation. */
+        VehiclePowerOutput_Set(0);
+        now+=40; healthy(); switches(0,0); switches(2,0); joystick(450,180);
+        assert(!state()->session_active && !state()->enable_request && !VehiclePowerOutput_IsOn());
+        assert(send(PATROL_CAN_POWER_ON,(uint16_t)(11+n),0,0)==PATROL_CAN_SAFETY);
+        assert(RemoteService_PowerOnPrepared(VehiclePowerOutput_StopGeneration(),&on)==-2);
+        assert(!on && !VehiclePowerOutput_IsOn());
+        RemoteService_CompleteFaultStop();
+        assert(state()->fault_latched && state()->stop_reason==CHASSIS_STOP_EXECUTION_FAULT);
+    }
+    assert(send(PATROL_CAN_RESET_FAULT,13,0,0)==PATROL_CAN_OK);
+    now+=40; healthy(); switches(2,0); joystick(225,0);
+    assert(!state()->enable_request && !VehiclePowerOutput_IsOn());
+    switches(0,0); switches(2,0); healthy(); joystick(0,0);
+    assert(state()->enable_request && VehiclePowerOutput_IsOn());
+    init(); VehiclePowerOutput_Set(0); bus_off_active=1; switches(2,0);
+    assert(!VehiclePowerOutput_IsOn() && !state()->enable_request);
+    bus_off_active=0;
+    ChassisFeedback recovering=state()->feedback;
+    recovering.can_bus_off=1; RemoteService_UpdateFeedback(&recovering);
+    switches(2,0); assert(!VehiclePowerOutput_IsOn());
+    switches(0,0); switches(2,0); joystick(225,180);
+    assert(VehiclePowerOutput_IsOn() && !state()->enable_request && !state()->session_active);
+    now+=40; healthy(); switches(2,0);
+    assert(state()->enable_request && !state()->target_rpm && !state()->target_steering_mdeg);
+    puts("PASS pending/latched fault blocks power and held A cannot restart after reset");
+}
+
 static void drive_speed_cases(void)
 {
     for (int sign=-1; sign<=1; sign+=2) {
@@ -448,6 +563,9 @@ int main(void)
     }
     drive_speed_cases();
     physical_b_ignored_cases();
+    handset_stop_cases();
+    handset_other_owner_cases();
+    fault_power_cases();
     calibration_cases();
     maintenance_exclusion_cases();
     collision_handset_cases();
