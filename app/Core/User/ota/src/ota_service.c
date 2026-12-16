@@ -7,6 +7,10 @@
 #include "abox_boot_v2_app.h"
 #include "abox_boot_v2_services.h"
 #include "abox_boot_v2_device_ota_ca_pem.h"
+#ifdef ABOX_BOARD_V3
+#include "abox_board_v3_nor.h"
+#include "abox_platform_port.h"
+#endif
 #include "app_log.h"
 #include "app_version.h"
 #include "boot_cfg.h"
@@ -54,6 +58,10 @@ static void adapter_log(void *context, uint8_t level, const char *message)
 void OtaService_Init(Ec800AtCore_t *at)
 {
     static ABoxBootV2AppPort port;
+#ifdef ABOX_BOARD_V3
+    static ABoxNor nor;
+    const ABoxPlatformPort *platform = ABox_PlatformPortGet();
+#endif
     /* ABoxBootV2App_Init copies the configuration into its own context. */
     ABoxBootV2AppConfig config;
     static const ABoxBootV2Layout layout = {
@@ -85,6 +93,15 @@ void OtaService_Init(Ec800AtCore_t *at)
     config.app_start_addr = APP_START_ADDR;
     config.app_size = (uint32_t)(&__app_image_end - (uint8_t *)APP_START_ADDR);
     config.app_max_size = APP_MAX_SIZE;
+#ifdef ABOX_BOARD_V3
+    /* A null config.nor selects UFS, which the V3 Boot cannot install. */
+    if (!platform || !platform->get_tick_ms ||
+        !ABoxBoardV3_NorOpen(&nor, platform->get_tick_ms, NULL)) {
+        APP_LOGE("OTA", "V3 NOR unavailable; OTA disabled");
+        return;
+    }
+    config.nor = &nor;
+#endif
     if (!ABoxBootV2_StateBindLayout(&layout) ||
         !ABoxBootV2App_Init(&port, &config)) {
         APP_LOGE("OTA", "OTA service initialization failed; OTA disabled");
@@ -115,11 +132,14 @@ uint8_t OtaService_Start(const CloudProtocolRequest_t *request)
     size_t url_length;
     size_t version_length;
     if (!OtaService_IsInitialized() || !request) return 0U;
-#ifdef ABOX_MCU_GD32F105
-    if (!PatrolOtaTarget_VersionMatches(request->ota_version, 1)) return 0U;
+#if defined(ABOX_BOARD_V3)
+    const PatrolOtaTarget target = PATROL_OTA_GD32_V3;
+#elif defined(ABOX_MCU_GD32F105)
+    const PatrolOtaTarget target = PATROL_OTA_GD32_V1;
 #else
-    if (!PatrolOtaTarget_VersionMatches(request->ota_version, 0)) return 0U;
+    const PatrolOtaTarget target = PATROL_OTA_STM32_V2;
 #endif
+    if (!PatrolOtaTarget_VersionMatches(request->ota_version, target)) return 0U;
     url_length = strlen(request->ota_url);
     version_length = strlen(request->ota_version);
     if (url_length >= sizeof(common.url) || version_length >= sizeof(common.version)) return 0U;

@@ -1,0 +1,26 @@
+{
+  "product": "patrol_vehicle_chassis",
+  "app_name": "Patrol_Vehicle_Chassis_App.bin",
+  "boot_name": "ABox_Boot.bin",
+  "full_name": "Patrol_Vehicle_Chassis_Full.bin",
+  "app_max_size": 221184,
+  "frozen_boot_sha256": "243ca72ace588b651c8748082b9d0072a259701e5aefe6bd423e71b9d9a87473",
+  "version_marker_prefix": "PATROL_VEHICLE_CHASSIS_FW_VERSION=",
+  "manifest_files": ["release.manifest.json"],
+  "manifest_constraints": {
+    "manifest_version": 3,
+    "configuration": "Release",
+    "candidate": true,
+    "board": "v3",
+    "hardware": "gd32f105_ec800_v3",
+    "boot_version": "abox-boot-2.3.0-gd-v3-nor",
+    "ota_scheme": "boot_v2_nor",
+    "platform_dirty": false,
+    "startup_motion_permit": false,
+    "active_car": 0,
+    "app_range": "0x08008000..0x0803DFFF",
+    "config_recovery_page": "0x0803E000",
+    "boot_state_pages": ["0x0803E800", "0x0803F000"],
+    "config_page": "0x0803F800"
+  }
+}

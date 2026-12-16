@@ -31,11 +31,14 @@
 #include "vehicle_steering_profile.h"
 #include "vehicle_power_output.h"
 #include "vehicle_power_port.h"
-#ifdef ABOX_MCU_GD32F105
-#define ABOX_BOARD_VERSION_V1 1
-#define ABOX_BOARD_VERSION 1
+#ifdef ABOX_BOARD_V3
+#include "patrol_encoder_v3.h"
+#define PATROL_BOARD_IS_V1 0
+#elif defined(ABOX_MCU_GD32F105)
+#define PATROL_BOARD_IS_V1 1
 #else
 #include "abox_board_io_stm32f105.h"
+#define PATROL_BOARD_IS_V1 (ABOX_BOARD_VERSION == ABOX_BOARD_VERSION_V1)
 #endif
 
 #ifndef PATROL_CHASSIS_READONLY_DIAGNOSTICS_ENABLED
@@ -53,18 +56,13 @@
 #define PATROL_EVENT_CAN_ERROR (1U << 3)
 #define PATROL_HEALTH_REQUIRED (PATROL_HEALTH_SAFETY | PATROL_HEALTH_CAN_RX | PATROL_HEALTH_CANOPEN)
 
-/*
- * Use the same connector terminals on both compiled board versions:
- * front B8, rear B9. Platform V1 maps these to PA4/PA5 and V2 to PA7/PA6.
- * Select the board-IO indices for the actual compiled table.
- */
-/* Platform V1 numbers its four inputs from B8; V2 numbers eight from B4. */
-#if ABOX_BOARD_VERSION == ABOX_BOARD_VERSION_V1
+/* B8/B9 stay front/rear. V1 inputs start at B8, V2 and V3 at B4. */
+#if PATROL_BOARD_IS_V1
 #define PATROL_COLLISION_FRONT_INPUT ABOX_BOARD_IO_IN1 /* B8 / PA4 */
 #define PATROL_COLLISION_REAR_INPUT  ABOX_BOARD_IO_IN2 /* B9 / PA5 */
 #else
-#define PATROL_COLLISION_FRONT_INPUT ABOX_BOARD_IO_IN5 /* B8 / PA7 */
-#define PATROL_COLLISION_REAR_INPUT  ABOX_BOARD_IO_IN6 /* B9 / PA6 */
+#define PATROL_COLLISION_FRONT_INPUT ABOX_BOARD_IO_IN5 /* B8 / V2 PA7 / V3 PB7 */
+#define PATROL_COLLISION_REAR_INPUT  ABOX_BOARD_IO_IN6 /* B9 / V2 PA6 / V3 PB6 */
 #endif
 #define PATROL_COLLISION_INPUT_MASK \
     ((uint8_t)((1U << PATROL_COLLISION_FRONT_INPUT) | (1U << PATROL_COLLISION_REAR_INPUT)))
@@ -498,7 +496,8 @@ static void Patrol_EncoderTask(void *argument)
         uint16_t register_count;
         uint8_t read_config;
         uint8_t response_ok = 0U;
-        int status;
+        int started;
+        int status = -1;
         PatrolDiagnosticsSnapshot snapshot;
         uint32_t now;
         uint8_t write_center = 0U;
@@ -508,8 +507,18 @@ static void Patrol_EncoderTask(void *argument)
         taskEXIT_CRITICAL();
         if (write_center) {
             AbsoluteEncoder_BuildWriteSingleRequest(3U, VEHICLE_ABSOLUTE_ZERO_COMMAND, request);
-            status = ABoxSerialTransaction_Begin(&serial, request, sizeof(request), 30U);
-            if (status) {
+        } else {
+            read_config = (uint8_t)(!snapshot.encoder_config_valid);
+            register_count = read_config ? 3U : 2U;
+            AbsoluteEncoder_BuildReadHoldingRequest(read_config ? 0U : 3U, register_count, request);
+        }
+#ifdef ABOX_BOARD_V3
+        started = ABoxSerialTransaction_BeginWithSend(&serial, request, sizeof(request), 30U, encoder_rs485_send);
+#else
+        started = ABoxSerialTransaction_Begin(&serial, request, sizeof(request), 30U);
+#endif
+        if (write_center) {
+            if (started) {
                 int receive_status = encoder_receive(&serial, response, sizeof(response), &response_length, 40U);
                 taskENTER_CRITICAL();
                 PatrolRuntime_EncoderWriteCompleted((receive_status == 1 &&
@@ -525,11 +534,7 @@ static void Patrol_EncoderTask(void *argument)
             vTaskDelay(pdMS_TO_TICKS(20U));
             continue;
         }
-        read_config = (uint8_t)(!snapshot.encoder_config_valid);
-        register_count = read_config ? 3U : 2U;
-        AbsoluteEncoder_BuildReadHoldingRequest(read_config ? 0U : 3U, register_count, request);
-        status = ABoxSerialTransaction_Begin(&serial, request, sizeof(request), 30U) ? 1 : -1;
-        if (status == 1) {
+        if (started) {
             /* A half-duplex adapter may deliver the request echo and the
              * encoder reply as separate idle-delimited chunks. Collect at
              * most two chunks, then search the combined buffer for a valid

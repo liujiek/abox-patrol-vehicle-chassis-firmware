@@ -27,6 +27,11 @@ if not target:
 if target[1] == 'gd32f105_ec800_v1':
     send = chain(*prefix, 'ABoxUart_SendBlocking', 'tick', 'ABoxGdMonotonic_GetMs')
     irq_name = 'UART4_IRQHandler'
+elif target[1] == 'gd32f105_ec800_v3':
+    prefix = ('Patrol_EncoderTask', 'ABoxSerialTransaction_BeginWithSend')
+    send = chain(*prefix, 'encoder_rs485_send', 'ABoxBoardV3_Rs485Send',
+                 'ABoxUart_SendBlocking', 'tick', 'ABoxGdMonotonic_GetMs')
+    irq_name = 'UART4_IRQHandler'
 elif target[1] == 'stm32f105_ec800_v1':
     send = chain(*prefix, 'ABoxUart_SendBlocking', 'get_tick', 'HAL_GetTick', 'ABoxStm32Monotonic_GetMs')
     irq_name = 'UART5_IRQHandler'

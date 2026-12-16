@@ -269,7 +269,11 @@ void CloudMessages_BuildInfoResult(char* output, uint16_t size, uint8_t mqtt_onl
     json_appendf(&writer, ",\"bootDescriptorValid\":%s,\"bootApiVersion\":%u,\"bootFeatures\":%lu",
                  descriptor_valid ? "true" : "false", descriptor_valid ? descriptor.abi_version : 0U,
                  (unsigned long)(descriptor_valid ? descriptor.feature_flags : 0U));
+#ifdef ABOX_BOARD_V3
+    json_append(&writer, ",\"otaScheme\":\"boot_v2_nor\",\"otaDownloader\":\"app\"");
+#else
     json_append(&writer, ",\"otaScheme\":\"boot_v2_ufs\",\"otaDownloader\":\"app\"");
+#endif
     json_append(&writer, ",\"otaCaProfile\":\"" ABOX_BOOT_V2_DEVICE_OTA_CA_PROFILE "\"");
     json_append(&writer, ",\"stableSeedSource\":");
     json_string(&writer, ABoxBootV2App_StableSeedSource());

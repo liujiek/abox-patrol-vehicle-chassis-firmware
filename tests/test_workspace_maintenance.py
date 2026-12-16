@@ -73,19 +73,27 @@ def gd_frozen_boot(path: Path) -> None:
     (path / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
 
 
-def release_pair(path: Path, v1_suffix: str = "-v1", v2_suffix: str = "-v2") -> None:
+def release_pair(path: Path, v1_suffix: str = "-v1", v2_suffix: str = "-v2",
+                 *, include_v3: bool = False) -> None:
     platform = Path(__file__).resolve().parents[1] / "platform/targets"
     base_version = "patrol-chassis-0.2.16"
-    for board, target, mcu, version, boot_version, hardware in (
+    variants = [
         ("v1", "gd32f105_abox_boot", "GD32F105RCT6", base_version + v1_suffix, "abox-boot-2.3.0-gd", "gd32f105_ec800_v1"),
         ("v2", "stm32f105_abox_boot", "STM32F105RCT6", base_version + v2_suffix, "abox-boot-2.3.0", "stm32f105_ec800_v1"),
-    ):
+    ]
+    if include_v3:
+        variants.append(("v3", "gd32f105_abox_boot", "GD32F105RCT6", base_version + "-v3",
+                         "abox-boot-2.3.0-gd-v3-nor", "gd32f105_ec800_v3"))
+    for board, target, mcu, version, boot_version, hardware in variants:
         variant = path / board
         variant.mkdir(parents=True)
         app = (struct.pack("<II", 0x20010000, 0x08008009) +
                ("PATROL_VEHICLE_CHASSIS_FW_VERSION=" + version).encode() + b"\0" +
                ("ABOX_MCU=" + mcu).encode() + b"\0")
-        boot = (platform / target / "dist/ABox_Boot.bin").read_bytes()
+        if board == "v3":
+            app += b"ABOX_BOARD=v3\0"
+        boot_name = "ABox_GD_V3_NOR_Boot.bin" if board == "v3" else store.BOOT
+        boot = (platform / target / "dist" / boot_name).read_bytes()
         for name, data in ((store.APP, app), (store.BOOT, boot), (store.FULL, boot + app)):
             (variant / name).write_bytes(data)
         manifest = {"manifest_version": 3, "product": "patrol_vehicle_chassis", "version": version,
@@ -102,6 +110,8 @@ def release_pair(path: Path, v1_suffix: str = "-v1", v2_suffix: str = "-v2") -> 
                                    "load_address": "0x08008000" if name == store.APP else "0x08000000",
                                    "includes_device_config": False, "includes_boot_state": False}
                                   for name in (store.APP, store.BOOT, store.FULL)]}
+        if board == "v3":
+            manifest.update(candidate=True, ota_scheme="boot_v2_nor", product_dirty=True)
         (variant / "release.manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
 
 
@@ -111,6 +121,38 @@ class WorkspaceMaintenanceTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         (self.root / "docs/operations/evidence").mkdir(parents=True)
+
+    def test_v3_package_is_bound_to_nor_and_separate_from_formal_pair(self):
+        stage = self.root / "stage"
+        release_pair(stage, include_v3=True)
+        with self.assertRaisesRegex(ValueError, "exactly the v1 and v2"):
+            store.publish(self.root, stage, "dist")
+        store.publish(self.root, stage / "v3", "out/candidates/v3")
+        target = self.root / "out/candidates/v3"
+        saved = store.digest(target / store.FULL)
+        self.assertFalse((self.root / "dist").exists())
+        mp = stage / "v3/release.manifest.json"
+        valid = json.loads(mp.read_text())
+        for key, value in (("ota_scheme", "boot_v2_ufs"), ("candidate", False),
+                           ("hardware", "gd32f105_ec800_v1"), ("power_output_enabled", False)):
+            with self.subTest(field=key), self.assertRaises(ValueError):
+                mp.write_text(json.dumps({**valid, key: value}))
+                store.publish(self.root, stage / "v3", "out/candidates/v3")
+            self.assertEqual(store.digest(target / store.FULL), saved)
+        with self.assertRaises(ValueError):
+            store.publish(self.root, stage / "v1", "out/candidates/v3")
+
+    def test_single_v1_v2_candidates_cannot_replace_production(self):
+        stage = self.root / "stage"
+        release_pair(stage)
+        for board in ("v1", "v2"):
+            mp = stage / board / "release.manifest.json"
+            manifest = json.loads(mp.read_text())
+            manifest.update(candidate=True, ota_scheme="boot_v2_ufs")
+            mp.write_text(json.dumps(manifest))
+            store.publish(self.root, stage / board, "out/candidates/" + board)
+        with self.assertRaisesRegex(ValueError, "Candidate and formal"):
+            store.publish(self.root, stage, "dist")
 
     def test_candidate_replaces_whole_set_and_rejects_invalid_stage(self):
         stage = self.root / "stage"

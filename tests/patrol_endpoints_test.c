@@ -6,6 +6,10 @@
 #include <string.h>
 #include "abox_boot_v2_device_ota_ca_pem.h"
 #include "abox_boot_v2_services.h"
+#ifdef ABOX_BOARD_V3
+#include "abox_board_v3_nor.h"
+#include "abox_platform_port.h"
+#endif
 #include "boot_state.h"
 #include "patrol_runtime.h"
 #include "patrol_can_status.h"
@@ -24,7 +28,24 @@ static ABoxMqttEc800Bridge bridge;
 static uint8_t use_flash, enroll, storage_busy;
 static char command[128];
 
-#ifdef ABOX_MCU_GD32F105
+#if defined(ABOX_BOARD_V3)
+#define BUILD_IDENTITY ABoxTargetIdentity_Build
+#define BOOT_VERSION "abox-boot-2.3.0-gd-v3-nor"
+static uint8_t nor_failed;
+static uint32_t tick(void *ctx);
+const ABoxPlatformPort *ABox_PlatformPortGet(void)
+{
+    static const ABoxPlatformPort port = {.get_tick_ms = tick};
+    return &port;
+}
+int ABoxBoardV3_NorOpen(ABoxNor *nor, uint32_t (*tick_ms)(void *), uint32_t *jedec_id)
+{
+    (void)jedec_id;
+    assert(nor && tick_ms == tick);
+    nor->ready = !nor_failed;
+    return nor->ready;
+}
+#elif defined(ABOX_MCU_GD32F105)
 #define BUILD_IDENTITY ABoxTargetIdentity_Build
 #define BOOT_VERSION "abox-boot-2.3.0-gd"
 #else
@@ -70,12 +91,36 @@ int ABoxBootV2App_Init(const ABoxBootV2AppPort *port, const ABoxBootV2AppConfig 
 }
 int ABoxBootV2App_IsProvisioned(void) { return 1; }
 int ABoxBootV2App_IsBusy(void) { return 0; }
+int ABoxBootV2App_IsInitialized(void) { return bound.ota_origin != NULL; }
+int ABoxBootV2App_Start(const ABoxBootV2AppRequest *request)
+{
+    assert(!strcmp(request->version, Patrol_AppFwVersion()));
+    return 1;
+}
+
+static void check_ota_targets(void)
+{
+    CloudProtocolRequest_t request = {0};
+    char *suffix;
+    strcpy(request.ota_version, Patrol_AppFwVersion());
+    suffix = strrchr(request.ota_version, '-');
+    assert(suffix && suffix[1] == 'v');
+    for (char board = '1'; board <= '3'; ++board) {
+        suffix[2] = board;
+        assert(OtaService_Start(&request) == !strcmp(request.ota_version, Patrol_AppFwVersion()));
+    }
+}
 
 static void check_ota(const char *expected)
 {
     PatrolConfig_Load();
     OtaService_Init(&g_cloud.at_core);
     assert(bound.ota_origin && !strcmp(bound.ota_origin, expected));
+#ifdef ABOX_BOARD_V3
+    assert(bound.nor && bound.nor->ready);
+#else
+    assert(!bound.nor);
+#endif
     assert(bound.ca_file && !strcmp(bound.ca_file, "UFS:fw_ota_ca_v1.pem"));
     assert(bound.ca_pem_length == sizeof(g_device_ota_ca_pem) - 1U);
     assert(!memcmp(bound.ca_pem, g_device_ota_ca_pem, bound.ca_pem_length));
@@ -170,7 +215,14 @@ uint8_t BootState_Load(BootStateRecord_t *record)
     return 1;
 }
 int ABoxBootV2_DescriptorRead(ABoxBootV2Descriptor *d)
-{ strcpy(d->build_version, BOOT_VERSION); d->abi_version = 1U; d->feature_flags = 15U; return 1; }
+{
+    strcpy(d->build_version, BOOT_VERSION);
+    d->abi_version = ABOX_BOOT_V2_DESCRIPTOR_ABI;
+    d->feature_flags = ABOX_BOOT_V2_FEATURE_STATE_V3 | ABOX_BOOT_V2_FEATURE_APP_STAGING |
+                       ABOX_BOOT_V2_FEATURE_ROLLBACK_REPORT |
+                       (bound.nor ? ABOX_BOOT_V2_FEATURE_NOR_AB : ABOX_BOOT_V2_FEATURE_UFS_AB);
+    return 1;
+}
 int ABoxBootV2_DescriptorValid(const ABoxBootV2Descriptor *d) { return d != NULL; }
 const char *ABoxBootV2App_StableSeedSource(void) { return "local_flash"; }
 int ABoxBootV2App_IsReady(void) { return 0; }
@@ -208,6 +260,15 @@ int main(int argc, char **argv)
     const char *current = "https://fw.abox.ntiov.com:20443";
     assert(argc == 2);
     check_ota(current);
+    check_ota_targets();
+#ifdef ABOX_BOARD_V3
+    /* A failed re-open invalidates the previous binding without UFS fallback. */
+    nor_failed = 1U;
+    OtaService_Init(&g_cloud.at_core);
+    assert(!OtaService_IsInitialized());
+    nor_failed = 0U;
+    check_ota(current);
+#endif
     assert(!strcmp(PatrolConfig_Get()->ota_origin, current));
     check_enrollment();
     FILE *page = fopen(argv[1], "rb");

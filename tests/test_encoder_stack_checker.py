@@ -26,6 +26,9 @@ class EncoderStackCheckerTests(unittest.TestCase):
             source = build / "current.c"
             source.write_text("/* live source */\n", encoding="utf-8")
             names = set(COMMON)
+            if target == "gd32f105_ec800_v3":
+                names.remove("ABoxSerialTransaction_Begin")
+                names.update(("encoder_rs485_send", "ABoxBoardV3_Rs485Send"))
             if target.startswith("gd32"):
                 names.update(("tick", "ABoxGdMonotonic_GetMs", "UART4_IRQHandler"))
             else:
@@ -40,12 +43,19 @@ class EncoderStackCheckerTests(unittest.TestCase):
                 f"{(build / 'removed.c').as_posix()}:1:1:ABoxUart_Irq\t9000\tstatic\n", encoding="utf-8")
             return subprocess.run([sys.executable, str(CHECKER), str(build)], capture_output=True, text=True)
 
-    def test_both_targets_ignore_stale_frames(self):
-        for target in ("gd32f105_ec800_v1", "stm32f105_ec800_v1"):
+    def test_all_targets_ignore_stale_frames(self):
+        for target in ("gd32f105_ec800_v1", "stm32f105_ec800_v1", "gd32f105_ec800_v3"):
             with self.subTest(target=target):
                 result = self.run_checker(target)
                 self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
                 self.assertIn("PASS encoder UART IRQ stack", result.stdout)
+
+    def test_v3_requires_direction_control_frames(self):
+        for frame in ("encoder_rs485_send", "ABoxBoardV3_Rs485Send"):
+            with self.subTest(frame=frame):
+                result = self.run_checker("gd32f105_ec800_v3", missing=frame)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(frame, result.stderr)
 
     def test_stale_file_cannot_supply_missing_irq_evidence(self):
         result = self.run_checker("gd32f105_ec800_v1", missing="ABoxUart_Irq")

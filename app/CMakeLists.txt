@@ -27,7 +27,15 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS TRUE)
 # Core project settings
 project(${CMAKE_PROJECT_NAME})
 message("Build type: " ${CMAKE_BUILD_TYPE})
-set(ABOX_HARDWARE "stm32f105_ec800_v1" CACHE STRING "ABox MCU hardware target")
+if(ABOX_BOARD_VERSION STREQUAL "v3")
+    set(_default_hardware "gd32f105_ec800_v3")
+elseif(ABOX_BOARD_VERSION STREQUAL "v1")
+    set(_default_hardware "gd32f105_ec800_v1")
+else()
+    set(_default_hardware "stm32f105_ec800_v1")
+endif()
+set(ABOX_HARDWARE "${_default_hardware}" CACHE STRING "ABox MCU hardware target")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/../VERSION")
 
 file(STRINGS "${CMAKE_SOURCE_DIR}/../VERSION" PATROL_CHASSIS_DEFAULT_VERSION LIMIT_COUNT 1)
 string(STRIP "${PATROL_CHASSIS_DEFAULT_VERSION}" PATROL_CHASSIS_DEFAULT_VERSION)
@@ -44,12 +52,16 @@ else()
     set(PATROL_CHASSIS_APP_VERSION "${PATROL_CHASSIS_DEFAULT_VERSION}")
     if(ABOX_HARDWARE STREQUAL "gd32f105_ec800_v1")
         string(APPEND PATROL_CHASSIS_APP_VERSION "-v1")
+    elseif(ABOX_HARDWARE STREQUAL "gd32f105_ec800_v3")
+        string(APPEND PATROL_CHASSIS_APP_VERSION "-v3")
     elseif(ABOX_HARDWARE STREQUAL "stm32f105_ec800_v1" AND CMAKE_BUILD_TYPE STREQUAL "Release")
         string(APPEND PATROL_CHASSIS_APP_VERSION "-v2")
     endif()
 endif()
 if(ABOX_HARDWARE STREQUAL "gd32f105_ec800_v1" AND NOT PATROL_CHASSIS_APP_VERSION MATCHES "^patrol-chassis-[0-9]+\\.[0-9]+\\.[0-9]+-(v1|gd)$")
     message(FATAL_ERROR "GD32 V1 App version must end in -v1 or the legacy -gd")
+elseif(ABOX_HARDWARE STREQUAL "gd32f105_ec800_v3" AND NOT PATROL_CHASSIS_APP_VERSION MATCHES "^patrol-chassis-[0-9]+\\.[0-9]+\\.[0-9]+-v3$")
+    message(FATAL_ERROR "GD32 V3 App version must end in -v3")
 elseif(ABOX_HARDWARE STREQUAL "stm32f105_ec800_v1" AND PATROL_CHASSIS_APP_VERSION MATCHES "-(gd|v1|v3)$")
     message(FATAL_ERROR "App version does not match STM32 V2")
 endif()
@@ -70,7 +82,14 @@ if(PATROL_CHASSIS_CAN2_GATEWAY_ENABLED)
 endif()
 # <<<<< CAN2-GATEWAY: END <<<<<
 option(PATROL_CHASSIS_READONLY_DIAGNOSTICS_ENABLED "Allow read-only CANopen and encoder polling" ON)
-option(PATROL_CHASSIS_POWER_OUTPUT_ENABLED "Allow the confirmed PA0 vehicle relay-supply output" ON)
+if(ABOX_HARDWARE STREQUAL "gd32f105_ec800_v3")
+    set(_power_default OFF)
+    # The NOR-enabled image exceeds the 216 KiB App slot at -O0. Retain -g3.
+    add_compile_options("$<$<AND:$<CONFIG:Debug>,$<COMPILE_LANGUAGE:C>>:-Os>")
+else()
+    set(_power_default ON)
+endif()
+option(PATROL_CHASSIS_POWER_OUTPUT_ENABLED "Allow the PA0 vehicle relay-supply output" ${_power_default})
 option(PATROL_CHASSIS_APP_FAULT_INJECTION_TEST "Build intentional Boot confirmation fault" OFF)
 option(PATROL_CHASSIS_MQTT_LAB_TEST "Enable RAM-only MQTT runtime acceptance commands" OFF)
 option(PATROL_MQTT_TRIAL_FAULT_INJECTION "Enable WP7.2 test-only MQTT trial fault injection" OFF)
@@ -93,8 +112,9 @@ set(ABOX_PRODUCT_CONFIG_DIR "${CMAKE_SOURCE_DIR}/../platform_config")
 set(ABOX_PLATFORM_SCHEDULER "FREERTOS")
 if(DEFINED ABOX_BOARD_VERSION)
     if((ABOX_HARDWARE STREQUAL "stm32f105_ec800_v1" AND NOT ABOX_BOARD_VERSION STREQUAL "v2") OR
-       (ABOX_HARDWARE STREQUAL "gd32f105_ec800_v1" AND NOT ABOX_BOARD_VERSION STREQUAL "v1"))
-        message(FATAL_ERROR "Patrol requires GD32/V1 or STM32/V2")
+       (ABOX_HARDWARE STREQUAL "gd32f105_ec800_v1" AND NOT ABOX_BOARD_VERSION STREQUAL "v1") OR
+       (ABOX_HARDWARE STREQUAL "gd32f105_ec800_v3" AND NOT ABOX_BOARD_VERSION STREQUAL "v3"))
+        message(FATAL_ERROR "Patrol requires GD32/V1, STM32/V2 or GD32/V3")
     endif()
 endif()
 if(PLATFORM_DIR)
@@ -122,7 +142,7 @@ set_property(TARGET ${CMAKE_PROJECT_NAME} APPEND PROPERTY LINK_DEPENDS
 # Add STM32CubeMX generated sources
 if(ABOX_HARDWARE STREQUAL "stm32f105_ec800_v1")
     add_subdirectory(cmake/stm32cubemx)
-elseif(ABOX_HARDWARE STREQUAL "gd32f105_ec800_v1")
+elseif(ABOX_HARDWARE STREQUAL "gd32f105_ec800_v1" OR ABOX_HARDWARE STREQUAL "gd32f105_ec800_v3")
     target_sources(${CMAKE_PROJECT_NAME} PRIVATE Core/Src/freertos.c Core/Src/syscalls.c
         Core/Src/sysmem.c Core/User/board/src/patrol_gd32_port.c)
 else()
@@ -145,7 +165,6 @@ target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE
     ABOX_UART_ENABLED_MASK=0x11U
     ABOX_SERIAL_TRANSACTION_CHUNK_SIZE=32U
     ABOX_SERIAL_TRANSACTION_SLOTS=3U
-    $<$<CONFIG:Debug>:PATROL_EC800_AT_DIAG_UART5=1>
     $<$<CONFIG:Debug>:PATROL_EC800_AT_TRACE=1>
     PATROL_OTA_AUTO_SEED=$<BOOL:${PATROL_CHASSIS_OTA_AUTO_SEED}>
     PATROL_CHASSIS_ACTUATION_ENABLED=$<BOOL:${PATROL_CHASSIS_ACTUATION_ENABLED}>
@@ -172,9 +191,13 @@ else()
         PATROL_CHASSIS_READONLY_DIAGNOSTICS_ENABLED=0
     )
 endif()
+# V3 dedicates UART5 and its PC6 direction line to the steering encoder.
+if(NOT ABOX_HARDWARE STREQUAL "gd32f105_ec800_v3")
+    target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE
+        $<$<OR:$<CONFIG:Debug>,$<BOOL:${PATROL_CHASSIS_MQTT_LAB_TEST}>>:PATROL_EC800_AT_DIAG_UART5=1>)
+endif()
 if(PATROL_CHASSIS_MQTT_LAB_TEST)
     target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE
-        PATROL_EC800_AT_DIAG_UART5=1
         PATROL_EC800_AT_TRACE=1
     )
 endif()
@@ -214,6 +237,9 @@ else()
         HARDWARE ${ABOX_HARDWARE} PRODUCT_CONFIG_DIR "${ABOX_PRODUCT_CONFIG_DIR}"
         SCHEDULER FREERTOS FREERTOS_SOURCE_DIR "${CMAKE_SOURCE_DIR}/Middlewares/Third_Party/FreeRTOS/Source"
         FREERTOS_CONFIG_DIR "${CMAKE_SOURCE_DIR}/Core/Inc" CAN CAN_EVENTS)
+    if(ABOX_HARDWARE STREQUAL "gd32f105_ec800_v3")
+        abox_platform_attach_v3_nor(${CMAKE_PROJECT_NAME})
+    endif()
     target_include_directories(${CMAKE_PROJECT_NAME} BEFORE PRIVATE "${CMAKE_SOURCE_DIR}/Core/User/board/gd32")
 endif()
 abox_platform_attach_watchdog_port(${CMAKE_PROJECT_NAME} HARDWARE ${ABOX_HARDWARE})

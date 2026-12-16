@@ -69,7 +69,8 @@ void PatrolRuntime_CaptureFault(uint32_t source, uint32_t reason, uint32_t gates
 }
 
 // 每次最多提交两条安全帧，使两个节点的 shutdown 均能优先进入邮箱；不等待某个节点 ACK，不发送普通诊断或运动命令。
-static void dispatch_fault_stop(uint32_t now)
+// 禁用执行器的诊断构建也单独保留该栈帧，供 CAN2 和服务任务检查调用链。
+static __attribute__((noinline)) void dispatch_fault_stop(uint32_t now)
 {
     if (PatrolRuntimePort_CanBusOffActive()) return;
     for (uint8_t count = 0U; count < 2U && PatrolRuntimePort_CanTxReady(); ++count) {

@@ -7,10 +7,17 @@
 static ABoxBoardIo g_board_io;
 
 #if PATROL_CHASSIS_POWER_OUTPUT_ENABLED
+/* PA0 is the sole authorized power command on all three boards. */
+#ifdef ABOX_BOARD_V3
+#define PATROL_POWER_OUTPUT ABOX_BOARD_IO_PWR_OUT1
+#else
+#define PATROL_POWER_OUTPUT ABOX_BOARD_IO_OUT1
+#endif
+
 // 通过公共板级 IO 提交 OUT1 动力输出命令。记录请求及端口结果，返回是否写入成功，不把 GPIO 结果当成接触器实测反馈。
 static uint8_t write_power_output(uint8_t on)
 {
-    ABoxBoardIoResult result = ABoxBoardIo_OutputSet(&g_board_io, ABOX_BOARD_IO_OUT1, on);
+    ABoxBoardIoResult result = ABoxBoardIo_OutputSet(&g_board_io, PATROL_POWER_OUTPUT, on);
     APP_LOGI("PWR", "vehicle output commanded=%u result=%u",
              (unsigned int)!!on, (unsigned int)result);
     return result == ABOX_BOARD_IO_OK ? 1U : 0U;
@@ -22,7 +29,7 @@ void VehiclePowerPort_Init(void)
 {
     uint8_t allowed_outputs = 0U;
 #if PATROL_CHASSIS_POWER_OUTPUT_ENABLED
-    allowed_outputs = (uint8_t)(1U << ABOX_BOARD_IO_OUT1);
+    allowed_outputs = (uint8_t)(1U << PATROL_POWER_OUTPUT);
 #endif
     if (ABoxBoardIo_Init(&g_board_io, ABoxBoardIo_HardwarePort(), allowed_outputs) != ABOX_BOARD_IO_OK) {
         VehiclePowerOutput_Init(0);

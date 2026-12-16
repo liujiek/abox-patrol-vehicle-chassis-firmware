@@ -1,0 +1,8 @@
+{
+  "extends": "service_stack_budget_gd32.json",
+  "chains": {
+    "nor_erase": ["Patrol_RemoteTask", "CloudService_Task", "ABoxAppService_Poll", "ABoxBootV2App_Task", "ABoxBootV2NorWriter_EraseTask", "ABoxNor_StartErase", "enable_write", "status", "command", "transfer"],
+    "nor_append": ["Patrol_RemoteTask", "CloudService_Task", "ABoxAppService_Poll", "ABoxBootV2App_Task", "ABoxBootV2NorWriter_Append", "ABoxNor_Program", "wait_ready", "status", "command", "transfer"],
+    "nor_verify_header": ["Patrol_RemoteTask", "CloudService_Task", "ABoxAppService_Poll", "ABoxBootV2App_Task", "ABoxBootV2NorWriter_VerifyTask", "ABoxNor_Program", "wait_ready", "status", "command", "transfer"]
+  }
+}

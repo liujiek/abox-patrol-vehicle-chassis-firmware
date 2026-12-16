@@ -8,13 +8,20 @@ param(
     [string] $VerifiedCandidate,
     [string] $VerifiedCandidateV1,
     [switch] $ReleasePair,
-    [ValidateSet('Board', 'Legacy', 'LegacyNumericV2')] [string] $VersionScheme = 'Board'
+    [ValidateSet('Board', 'Legacy', 'LegacyNumericV2')] [string] $VersionScheme = 'Board',
+    [ValidateSet('paired', 'v1', 'v2', 'v3')] [string] $Board = 'paired'
 )
 
 $ErrorActionPreference = 'Stop'
+$Board = $Board.ToLowerInvariant()
+$single = $Board -ne 'paired'
+if ($single -and ($ReleasePair -or $BenchDrive -or $BenchSteering -or $VerifiedCandidate -or
+                  $VerifiedCandidateV1 -or $VersionScheme -ne 'Board')) {
+    throw 'Single-board candidates require board suffixes and cannot use paired publication options.'
+}
 if ($Configuration -ne 'Release') { throw 'Formal dist accepts Release only; use build_online_debug.ps1 for Debug.' }
 if ($BenchDrive) { $BenchSteering = $true }
-if ($EnableActuation -and (-not $BenchDrive -or $ReleasePair)) {
+if (!$single -and $EnableActuation -and (-not $BenchDrive -or $ReleasePair)) {
     throw 'Motion-enabled release requires -BenchDrive and a single verified App candidate.'
 }
 if ($BenchSteering -and ($Configuration -ne 'Release' -or $ReleasePair -or
@@ -36,7 +43,7 @@ if (-not $BenchSteering -and -not $ReleasePair) {
     # Preserve the declared production build policy; runtime safety gates remain mandatory.
     $steeringCompiled = [bool]$entry.formal_options.steering_executor
     $driveCompiled = [bool]$entry.formal_options.drive_executor
-    $actuationCompiled = [bool]$entry.formal_options.actuation
+    if (!$single) { $actuationCompiled = [bool]$entry.formal_options.actuation }
 }
 $platform = Join-Path $product 'platform'
 . (Join-Path $platform 'tools/standard_release.ps1')
@@ -55,8 +62,13 @@ $targets = @(
     @{ board = 'v2'; hardware = 'stm32f105_ec800_v1'; bootTarget = 'targets/stm32f105_abox_boot'
        bootLinker = 'STM32F105xx_FLASH.ld'; bootVersion = 'abox-boot-2.3.0'; contract = 'tools/release_contract.json'
        marker = 'ABOX_MCU=STM32F105RCT6'; otherMarker = 'ABOX_MCU=GD32F105RCT6'
-       budget = 'tools/service_stack_budget.json'; version = $boardVersions.v2; candidate = $VerifiedCandidate }
+       budget = 'tools/service_stack_budget.json'; version = $boardVersions.v2; candidate = $VerifiedCandidate },
+    @{ board = 'v3'; hardware = 'gd32f105_ec800_v3'; bootTarget = 'targets/gd32f105_abox_boot'
+       bootLinker = 'boot.ld'; bootVersion = 'abox-boot-2.3.0-gd-v3-nor'; contract = 'tools/release_contract_v3.json'
+       marker = 'ABOX_MCU=GD32F105RCT6'; otherMarker = 'ABOX_MCU=STM32F105RCT6'
+       budget = 'tools/service_stack_budget_v3.json'; version = "$version-v3" }
 )
+$targets = @($targets | Where-Object { if ($single) { $_.board -eq $Board } else { $_.board -ne 'v3' } })
 $credentialBuildRoot = Join-Path ([IO.Path]::GetTempPath()) ('patrol-chassis-release-' + [Guid]::NewGuid().ToString('N'))
 
 function Get-GitValue([string] $repo, [string[]] $arguments) { return (& git -C $repo @arguments | Out-String).Trim() }
@@ -110,12 +122,14 @@ try {
     $productCommit = Get-GitValue $product @('rev-parse', 'HEAD')
     $platformCommit = Get-GitValue $platform @('rev-parse', 'HEAD')
     $productDirty = Get-Dirty $product; $platformDirty = Get-Dirty $platform
-    if ($productDirty -or $platformDirty) { throw 'Release requires clean product and platform worktrees (manifest product_dirty=false).' }
+    if ($platformDirty -or ($productDirty -and $Board -ne 'v3')) { throw 'Release requires clean product and platform worktrees (manifest product_dirty=false).' }
     $release = Join-Path $credentialBuildRoot 'release-stage'
     New-Item -ItemType Directory -Force -Path $release | Out-Null
     foreach ($target in $targets) {
         $bootTarget = Join-Path $platform $target.bootTarget
-        $bootArtifact = Join-Path $bootTarget 'dist/ABox_Boot.bin'
+        $nor = $target.board -eq 'v3'
+        $bootName = if ($nor) { 'ABox_GD_V3_NOR_Boot.bin' } else { 'ABox_Boot.bin' }
+        $bootArtifact = Join-Path $bootTarget "dist/$bootName"
         $bootVerifier = Join-Path $bootTarget 'tools/verify_boot_artifact.py'
         $contract = Join-Path $product $target.contract
         & (Join-Path $platform 'tools/validate_flash_layout.ps1') -BootLinker (Join-Path $bootTarget $target.bootLinker) -AppLinker (Join-Path $product 'app/STM32F105xx_FLASH.ld') | Out-Host
@@ -123,7 +137,9 @@ try {
         foreach ($required in @($bootArtifact, $bootVerifier, $contract)) {
             if (-not (Test-Path -LiteralPath $required -PathType Leaf)) { throw "Missing release input: $required" }
         }
-        & python $bootVerifier $bootArtifact | Out-Host
+        $verifyOptions = @()
+        if ($nor) { $verifyOptions += '--nor' }
+        & python $bootVerifier $bootArtifact @verifyOptions | Out-Host
         if ($LASTEXITCODE -ne 0) { throw "Frozen platform Boot validation failed: $($target.board)" }
         Assert-FormalBootArtifacts (Split-Path -Parent $bootArtifact)
         $bootUsage = [ordered]@{ image_bytes = (Get-Item -LiteralPath $bootArtifact).Length; source = "platform/$($target.bootTarget)" }
@@ -162,25 +178,28 @@ try {
             board = $target.board; hardware = $target.hardware
             steering_executor_compiled = $steeringCompiled; drive_executor_compiled = $driveCompiled
             startup_motion_permit = $false; actuation_enabled = $actuationCompiled; power_output_enabled = $actuationCompiled; active_car = 0
-            boot_version = $target.bootVersion; ota_scheme = 'boot_v2_ufs'; ota_downloader = 'app'
+            boot_version = $target.bootVersion; ota_scheme = $(if ($nor) { 'boot_v2_nor' } else { 'boot_v2_ufs' }); ota_downloader = 'app'
             app_range = '0x08008000..0x0803DFFF'; config_recovery_page = '0x0803E000'; boot_state_pages = @('0x0803E800', '0x0803F000'); config_page = '0x0803F800'
-            product_commit = $productCommit; product_dirty = $false; platform_commit = $platformCommit; platform_dirty = $false
+            product_commit = $productCommit; product_dirty = $productDirty; platform_commit = $platformCommit; platform_dirty = $false
             toolchain = (& arm-none-eabi-gcc --version | Select-Object -First 1).Trim(); build_options = $appDefinitions
             version_marker = "PATROL_VEHICLE_CHASSIS_FW_VERSION=$($target.version)"
             flash_ram = [ordered]@{ boot = $bootUsage; app = $appUsage; boot_limit_bytes = 32768; app_limit_bytes = 221184; ram_limit_bytes = 65536 }
             artifacts = @((Get-Artifact $appOut '0x08008000'), (Get-Artifact $bootOut '0x08000000'), (Get-Artifact $fullOut '0x08000000'))
         }
+        if ($single) { $manifest.candidate = $true }
         $manifestJson = ($manifest | ConvertTo-Json -Depth 6).Replace("`r`n", "`n") + "`n"
         [System.IO.File]::WriteAllText((Join-Path $variantStage 'release.manifest.json'), $manifestJson, [System.Text.UTF8Encoding]::new($false))
         & python (Join-Path $platform 'tools/publish_release.py') `
             --contract $contract --stage $variantStage --product-root $product --validate-only
         if ($LASTEXITCODE -ne 0) { throw "Release variant validation failed: $($target.board)" }
     }
-    & python (Join-Path $PSScriptRoot 'artifact_store.py') --root $product --stage $release --destination dist --validate-only
-    if ($LASTEXITCODE -ne 0) { throw 'Paired release policy validation failed; dist was not replaced.' }
-    & python (Join-Path $PSScriptRoot 'artifact_store.py') --root $product --stage $release --destination dist
-    if ($LASTEXITCODE -ne 0) { throw 'Artifact store publication failed; previous dist was preserved.' }
-    Write-Host "Release $version (V1/V2) written to $(Join-Path $product 'dist')"
+    $destination = if ($single) { "out/candidates/$Board" } else { 'dist' }
+    $stage = if ($single) { $variantStage } else { $release }
+    & python (Join-Path $PSScriptRoot 'artifact_store.py') --root $product --stage $stage --destination $destination --validate-only
+    if ($LASTEXITCODE -ne 0) { throw "Firmware validation failed for $destination." }
+    & python (Join-Path $PSScriptRoot 'artifact_store.py') --root $product --stage $stage --destination $destination
+    if ($LASTEXITCODE -ne 0) { throw "Artifact store publication failed for $destination." }
+    Write-Host "Firmware $version ($Board) written to $(Join-Path $product $destination)"
 }
 finally {
     if (Test-Path -LiteralPath $credentialBuildRoot) {

@@ -7,7 +7,7 @@
 #include "vehicle_power_output.h"
 #include "vehicle_power_port.h"
 
-static uint8_t output[4], led[3], fail_prepare;
+static uint8_t output[ABOX_BOARD_IO_OUTPUT_COUNT], led[ABOX_BOARD_IO_LED_COUNT], fail_prepare;
 
 void AppLog_Printf(AppLogLevel_t level, const char *tag, const char *fmt, ...)
 { (void)level; (void)tag; (void)fmt; }
@@ -15,8 +15,8 @@ static int prepare(void *context)
 {
     unsigned i;
     (void)context;
-    for (i = 0; i < 4; ++i) output[i] = 0;
-    for (i = 0; i < 3; ++i) led[i] = 0;
+    for (i = 0; i < ABOX_BOARD_IO_OUTPUT_COUNT; ++i) output[i] = 0;
+    for (i = 0; i < ABOX_BOARD_IO_LED_COUNT; ++i) led[i] = 0;
     return !fail_prepare;
 }
 static int write_output(void *context, ABoxBoardIoOutput channel, uint8_t on)
@@ -39,6 +39,9 @@ const ABoxBoardIoPort *ABoxBoardIo_HardwarePort(void)
         .write_led = write_led,
         .enter_critical = enter,
         .exit_critical = leave,
+#ifdef ABOX_BOARD_V3
+        .valid_outputs = ABOX_BOARD_IO_V3_OUTPUTS,
+#endif
     };
     return &port;
 }
@@ -53,15 +56,21 @@ int main(void)
     fail_prepare = 0U;
     VehiclePowerPort_Init();
 #if PATROL_CHASSIS_POWER_OUTPUT_ENABLED
+#ifdef ABOX_BOARD_V3
+    const unsigned expected = ABOX_BOARD_IO_PWR_OUT1;
+#else
+    const unsigned expected = ABOX_BOARD_IO_OUT1;
+#endif
     assert(VehiclePowerOutput_IsAvailable());
     assert(VehiclePowerOutput_Set(1U));
-    assert(output[ABOX_BOARD_IO_OUT1] == 1U && VehiclePowerOutput_IsOn());
+    assert(VehiclePowerOutput_IsOn());
+    for (i = 0; i < ABOX_BOARD_IO_OUTPUT_COUNT; ++i) assert(output[i] == (i == expected));
     assert(VehiclePowerOutput_Set(0U));
 #else
     assert(!VehiclePowerOutput_IsAvailable());
     assert(!VehiclePowerOutput_Set(1U));
 #endif
-    for (i = 0; i < 4; ++i) assert(output[i] == 0U);
+    for (i = 0; i < ABOX_BOARD_IO_OUTPUT_COUNT; ++i) assert(output[i] == 0U);
     VehiclePowerPort_Poll(1U);
     VehiclePowerPort_Poll(21U);
     assert(VehiclePowerPort_InputSnapshot(&inputs) == ABOX_BOARD_IO_OK);

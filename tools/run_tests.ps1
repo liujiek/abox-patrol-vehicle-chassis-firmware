@@ -114,22 +114,30 @@ $powerOffTest = Join-Path $hostBuild 'power_output_off_test.exe'
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 & $powerOffTest
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-foreach ($enabled in @(0, 1)) {
-    $boardPowerTest = Join-Path $hostBuild "vehicle_power_port_$enabled.exe"
-    & $gcc "-I$PSScriptRoot\..\platform\components\core\include" "-I$PSScriptRoot\..\platform\components\mqtt\include" -std=c11 -Wall -Wextra -Werror `
-        "-DPATROL_CHASSIS_POWER_OUTPUT_ENABLED=$enabled" `
-        '-DPATROL_CHASSIS_ACTUATION_ENABLED=1' `
-        "-I$PSScriptRoot\..\app\Core\User\board\include" `
-        "-I$PSScriptRoot\..\app\Core\User\common\include" `
-        "-I$PSScriptRoot\..\platform\components\board_io\include" `
-        "-I$PSScriptRoot\..\platform\targets\stm32f105_ec800_v1\include" `
-        "$PSScriptRoot\..\app\Core\User\board\src\vehicle_power_port.c" `
-        "$PSScriptRoot\..\app\Core\User\board\src\vehicle_power_output.c" `
-        "$PSScriptRoot\..\platform\components\board_io\src\abox_board_io.c" `
-        "$PSScriptRoot\..\tests\vehicle_power_port_test.c" -o $boardPowerTest
-    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-    & $boardPowerTest
-    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+$boardIoTargets = [ordered]@{
+    v1 = @('-DABOX_MCU_GD32F105=1')
+    v2 = @('-DABOX_BOARD_VERSION=2')
+    v3 = @('-DABOX_MCU_GD32F105=1', '-DABOX_BOARD_V3=1')
+}
+foreach ($board in $boardIoTargets.Keys) {
+    $boardFlags = $boardIoTargets[$board]
+    foreach ($enabled in @(0, 1)) {
+        $boardPowerTest = Join-Path $hostBuild "vehicle_power_port_${board}_$enabled.exe"
+        & $gcc @boardFlags "-I$PSScriptRoot\..\platform\components\core\include" "-I$PSScriptRoot\..\platform\components\mqtt\include" -std=c11 -Wall -Wextra -Werror `
+            "-DPATROL_CHASSIS_POWER_OUTPUT_ENABLED=$enabled" `
+            '-DPATROL_CHASSIS_ACTUATION_ENABLED=1' `
+            "-I$PSScriptRoot\..\app\Core\User\board\include" `
+            "-I$PSScriptRoot\..\app\Core\User\common\include" `
+            "-I$PSScriptRoot\..\platform\components\board_io\include" `
+            "-I$PSScriptRoot\..\platform\targets\stm32f105_ec800_v1\include" `
+            "$PSScriptRoot\..\app\Core\User\board\src\vehicle_power_port.c" `
+            "$PSScriptRoot\..\app\Core\User\board\src\vehicle_power_output.c" `
+            "$PSScriptRoot\..\platform\components\board_io\src\abox_board_io.c" `
+            "$PSScriptRoot\..\tests\vehicle_power_port_test.c" -o $boardPowerTest
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        & $boardPowerTest
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    }
 }
 
 if (-not $SkipPlatformTests) {

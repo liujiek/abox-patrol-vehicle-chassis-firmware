@@ -38,7 +38,7 @@ def cloud_sources():
 
 
 class PatrolScaffoldTests(unittest.TestCase):
-    def test_uart_configuration_is_shared_by_both_boards(self):
+    def test_uart_configuration_is_shared_by_all_boards(self):
         config = (ROOT / "platform_config/abox_product_config.h").read_text(encoding="utf-8")
         stm = (ROOT / "app/Core/Src/main.c").read_text(encoding="utf-8")
         gd = (ROOT / "app/Core/User/board/src/patrol_gd32_port.c").read_text(encoding="utf-8")
@@ -47,6 +47,17 @@ class PatrolScaffoldTests(unittest.TestCase):
         for source in (stm, gd):
             self.assertIn("ABOX_PRODUCT_BUS_UART_BAUD", source)
             self.assertIn("ABOX_PRODUCT_MODEM_UART_BAUD", source)
+
+    def test_encoder_read_and_calibration_share_v3_rs485_turnaround(self):
+        rtos = (ROOT / "app/Core/User/system/src/patrol_rtos.c").read_text(encoding="utf-8")
+        self.assertEqual(rtos.count("ABoxSerialTransaction_BeginWithSend("), 1)
+        self.assertEqual(rtos.count("ABoxSerialTransaction_Begin("), 1)
+        begin = rtos.index("ABoxSerialTransaction_BeginWithSend(")
+        for build in ("AbsoluteEncoder_BuildWriteSingleRequest(", "AbsoluteEncoder_BuildReadHoldingRequest("):
+            self.assertLess(rtos.index(build), begin)
+        self.assertRegex(rtos, r"#ifdef ABOX_BOARD_V3\s+started = ABoxSerialTransaction_BeginWithSend\("
+                               r"&serial, request, sizeof\(request\), 30U, encoder_rs485_send\);\s+"
+                               r"#else\s+started = ABoxSerialTransaction_Begin\(")
 
     def test_identity_and_safe_defaults(self):
         cmake = (ROOT / "app/CMakeLists.txt").read_text(encoding="utf-8")
@@ -89,8 +100,11 @@ class PatrolScaffoldTests(unittest.TestCase):
         # The input enums are zero-based indices into each compiled table.
         self.assertIn("#define FIRST_INPUT_TERMINAL ABOX_BOARD_TERMINAL_B8", board_io)
         self.assertIn("#define FIRST_INPUT_TERMINAL ABOX_BOARD_TERMINAL_B4", board_io)
+        self.assertRegex(rtos, r'#ifdef ABOX_BOARD_V3\s+#include "patrol_encoder_v3.h"\s+'
+                                r'#define PATROL_BOARD_IS_V1 0\s+#elif defined\(ABOX_MCU_GD32F105\)\s+'
+                                r'#define PATROL_BOARD_IS_V1 1')
         selection = re.search(
-            r"#if ABOX_BOARD_VERSION == ABOX_BOARD_VERSION_V1\s*"
+            r"#if PATROL_BOARD_IS_V1\s*"
             r"#define PATROL_COLLISION_FRONT_INPUT ABOX_BOARD_IO_IN(\d)[^\n]*\n"
             r"#define PATROL_COLLISION_REAR_INPUT\s+ABOX_BOARD_IO_IN(\d)[^\n]*\n"
             r"#else\s*"
@@ -103,6 +117,11 @@ class PatrolScaffoldTests(unittest.TestCase):
         self.assertEqual((4 + v2_front, 4 + v2_rear), (8, 9))
         self.assertEqual((v1[v1_front], v1[v1_rear]), (("GPIOA", "4"), ("GPIOA", "5")))
         self.assertEqual((v2[v2_front], v2[v2_rear]), (("GPIOA", "7"), ("GPIOA", "6")))
+        v3 = (ROOT / "platform/hardware/boards/abox_v3/board_io_v3.c").read_text(encoding="utf-8")
+        self.assertIn("terminal - ABOX_BOARD_TERMINAL_B4", v3)
+        self.assertIn("index < 4U ? GPIOC : GPIOB", v3)
+        self.assertIn("index < 4U ? 3U - index : 11U - index", v3)
+        self.assertEqual((11 - v2_front, 11 - v2_rear), (7, 6))
 
     def test_product_version_has_one_external_default_and_optional_script_override(self):
         version = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
@@ -123,8 +142,10 @@ class PatrolScaffoldTests(unittest.TestCase):
 
     def test_confirmed_vehicle_power_output_is_isolated_to_pvin_out1(self):
         port = (ROOT / "app/Core/User/board/src/vehicle_power_port.c").read_text(encoding="utf-8")
-        self.assertIn("ABoxBoardIo_OutputSet(&g_board_io, ABOX_BOARD_IO_OUT1, on)", port)
-        self.assertIn("allowed_outputs = (uint8_t)(1U << ABOX_BOARD_IO_OUT1)", port)
+        self.assertRegex(port, r"#ifdef ABOX_BOARD_V3\s+#define PATROL_POWER_OUTPUT ABOX_BOARD_IO_PWR_OUT1\s+"
+                               r"#else\s+#define PATROL_POWER_OUTPUT ABOX_BOARD_IO_OUT1\s+#endif")
+        self.assertIn("ABoxBoardIo_OutputSet(&g_board_io, PATROL_POWER_OUTPUT, on)", port)
+        self.assertIn("allowed_outputs = (uint8_t)(1U << PATROL_POWER_OUTPUT)", port)
         self.assertNotIn("ABOX_BOARD_IO_OUT2", port)
         self.assertNotIn("ABOX_BOARD_IO_OUT3", port)
         self.assertNotIn("ABOX_BOARD_IO_RELAY", port)

@@ -5,7 +5,7 @@
 
 #define ABOX_PRODUCT_BUS_UART_BAUD 19200U
 #define ABOX_PRODUCT_MODEM_UART_BAUD 115200U
-/* Both boards use an 8 MHz crystal. APB1 must stay at or below half HCLK. */
+/* All three boards use an 8 MHz crystal. APB1 must stay at or below half HCLK. */
 #ifdef ABOX_MCU_GD32F105
 #define ABOX_PRODUCT_CLOCK_CONFIG {ABOX_MCU_CLOCK_PLL_HSE, 8000000U, 2U, 27U, 1U, 2U, 1U, 0U, 0U}
 #else

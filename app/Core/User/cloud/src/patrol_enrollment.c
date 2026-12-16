@@ -9,6 +9,11 @@
 #include "abox_mqtt_public_ca.h"
 #ifdef ABOX_MCU_GD32F105
 #include "abox_target_identity.h"
+#ifdef ABOX_BOARD_V3
+#define PATROL_GD32_HARDWARE_CONTRACT "patrol_vehicle_chassis_gd32f105_ec800_v3"
+#else
+#define PATROL_GD32_HARDWARE_CONTRACT "patrol_vehicle_chassis_gd32f105_ec800_v1"
+#endif
 #else
 #include "abox_stm32f105_ec800_identity.h"
 #endif
@@ -121,7 +126,7 @@ static int identity(void *user, ABoxEnrollmentIdentity *out)
         MQTT_Core_GetIccid(), cfg->vid,
         (uint8_t)(strcmp(cfg->vid, PATROL_CONFIG_DEFAULT_VID) != 0 ||
                   cfg->reserved0 == 1U), "PATROL-",
-        "patrol_vehicle_chassis_gd32f105_ec800_v1",
+        PATROL_GD32_HARDWARE_CONTRACT,
         Patrol_AppFwVersion());
 #else
     return ABoxStm32F105Ec800Identity_Build(out, &g_identity_storage,

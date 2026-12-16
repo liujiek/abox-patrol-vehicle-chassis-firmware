@@ -16,6 +16,9 @@ import zlib
 
 DESTINATIONS = {
     "dist": "release_pair",
+    "out/candidates/v1": "images_v1",
+    "out/candidates/v2": "images_v2",
+    "out/candidates/v3": "images_v3",
     "out/candidates/bench-steering": "candidate",
     "out/candidates/bench-drive": "candidate",
     "out/debug/online": "debug",
@@ -102,7 +105,12 @@ def validate(directory: Path, kind: str) -> None:
                    for key, value in actual_v3.items()):
                 raise ValueError("GD V3 NOR frozen Boot manifest does not match image")
         return
-    manifest_name = {"release": "release.manifest.json", "candidate": "candidate.manifest.json",
+    if kind.startswith("images_"):
+        board = kind.removeprefix("images_")
+        validate_variant(directory, board, candidate=True)
+        return
+    manifest_name = {"release": "release.manifest.json", "v3_candidate": "release.manifest.json",
+                     "candidate": "candidate.manifest.json",
                      "debug": "debug.manifest.json"}[kind]
     expected = {APP, manifest_name} if kind == "candidate" else {APP, BOOT, FULL, manifest_name}
     if {p.name for p in directory.iterdir()} != expected:
@@ -121,6 +129,8 @@ def validate(directory: Path, kind: str) -> None:
     if kind == "candidate":
         if m["product"] != "patrol_vehicle_chassis" or not m["candidate"] or m["startup_permit"]:
             raise ValueError("Invalid candidate identity or startup permit")
+        if m.get("board") == "v3" or b"ABOX_BOARD=v3\0" in app or version.endswith("-v3"):
+            validate_v3_app(m, app)
         if len(app) != m["size"] or digest(directory / APP) != m["sha256"].lower():
             raise ValueError("Candidate hash/length mismatch")
         return
@@ -139,7 +149,7 @@ def validate(directory: Path, kind: str) -> None:
             raise ValueError("Debug manifest mismatch")
         return
     if (m["product"] != "patrol_vehicle_chassis" or m["configuration"] != "Release" or
-            m["product_dirty"] or m["platform_dirty"] or m["startup_motion_permit"]):
+            (m["product_dirty"] and kind != "v3_candidate") or m["platform_dirty"] or m["startup_motion_permit"]):
         raise ValueError("Invalid formal release identity/build state")
     if (m["app_range"] != "0x08008000..0x0803DFFF" or
             m.get("config_recovery_page") != "0x0803E000" or
@@ -157,12 +167,19 @@ def validate(directory: Path, kind: str) -> None:
             raise ValueError(f"Release manifest mismatch: {p.name}")
 
 
-def validate_release_pair(directory: Path) -> None:
-    """Bind each board's App to the matching frozen Boot and the same source."""
-    checked_tree(directory.parent, directory)
-    if {p.name for p in directory.iterdir()} != {"v1", "v2"} or any(
-            not p.is_dir() or p.is_symlink() for p in directory.iterdir()):
-        raise ValueError("Release root must contain exactly the v1 and v2 directories")
+def validate_v3_app(manifest: dict, app: bytes) -> None:
+    if (manifest.get("board") != "v3" or manifest.get("hardware") != "gd32f105_ec800_v3" or
+            not re.fullmatch(r"patrol-chassis-\d+\.\d+\.\d+-v3", manifest["version"]) or
+            re.findall(rb"ABOX_BOARD=([^\0]+)\0", app) != [b"v3"] or
+            re.findall(rb"ABOX_MCU=([^\0]+)\0", app) != [b"GD32F105RCT6"] or
+            manifest.get("actuation_enabled") != manifest.get("power_output_enabled")):
+        raise ValueError("V3 App identity or power gate mismatch")
+
+
+def validate_variant(variant: Path, board: str, *, candidate: bool = False) -> dict:
+    validate(variant, "v3_candidate" if candidate and board == "v3" else "release")
+    contract_file = {"v1": "release_contract_v1.json", "v2": "release_contract.json",
+                     "v3": "release_contract_v3.json"}[board]
     root = Path(__file__).resolve().parents[1]
     verifier = root / "platform/tools/publish_release.py"
     spec = importlib.util.spec_from_file_location("abox_release_verifier", verifier)
@@ -170,14 +187,31 @@ def validate_release_pair(directory: Path) -> None:
         raise ValueError("Cannot load shared release verifier")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    manifests = {}
-    for board, contract_file in (("v1", "release_contract_v1.json"), ("v2", "release_contract.json")):
-        variant = directory / board
-        validate(variant, "release")
-        contract = json.loads((root / "tools" / contract_file).read_text(encoding="utf-8"))
-        module.validate(variant, contract)
-        manifests[board] = json.loads((variant / "release.manifest.json").read_text(encoding="utf-8-sig"))
-    v1, v2 = manifests["v1"], manifests["v2"]
+    contract = json.loads((root / "tools" / contract_file).read_text(encoding="utf-8"))
+    module.validate(variant, contract)
+    manifest = json.loads((variant / "release.manifest.json").read_text(encoding="utf-8-sig"))
+    if manifest.get("candidate", False) is not candidate:
+        raise ValueError("Candidate and formal release destinations are separate")
+    app = (variant / APP).read_bytes()
+    if board == "v3":
+        validate_v3_app(manifest, app)
+    else:
+        mcu = b"GD32F105RCT6" if board == "v1" else b"STM32F105RCT6"
+        if re.findall(rb"ABOX_MCU=([^\0]+)\0", app) != [mcu] or b"ABOX_BOARD=v3\0" in app:
+            raise ValueError("Release MCU marker mismatch")
+        if candidate and (not manifest["version"].endswith("-" + board) or
+                          manifest.get("ota_scheme") != "boot_v2_ufs"):
+            raise ValueError("Candidate version or OTA scheme mismatch")
+    return manifest
+
+
+def validate_release_pair(directory: Path) -> None:
+    """Bind each board's App to the matching frozen Boot and the same source."""
+    checked_tree(directory.parent, directory)
+    if {p.name for p in directory.iterdir()} != {"v1", "v2"} or any(
+            not p.is_dir() or p.is_symlink() for p in directory.iterdir()):
+        raise ValueError("Release root must contain exactly the v1 and v2 directories")
+    v1, v2 = (validate_variant(directory / board, board) for board in ("v1", "v2"))
     v2_version = v2["version"]
     paired_suffixes = {"-v2": "-v1", "-st": "-gd"}
     v2_suffix = v2_version[-3:]
@@ -195,11 +229,6 @@ def validate_release_pair(directory: Path) -> None:
                   "app_range", "config_recovery_page", "boot_state_pages", "config_page"):
         if field not in v2 or v1.get(field) != v2[field]:
             raise ValueError(f"Release variants disagree on {field}")
-    v1_app = (directory / "v1" / APP).read_bytes()
-    v2_app = (directory / "v2" / APP).read_bytes()
-    if (b"ABOX_MCU=GD32F105RCT6\0" not in v1_app or b"ABOX_MCU=STM32F105RCT6\0" in v1_app or
-            b"ABOX_MCU=STM32F105RCT6\0" not in v2_app or b"ABOX_MCU=GD32F105RCT6\0" in v2_app):
-        raise ValueError("Release MCU marker mismatch")
 
 
 def publish(root: Path, stage: Path, destination: str) -> None:

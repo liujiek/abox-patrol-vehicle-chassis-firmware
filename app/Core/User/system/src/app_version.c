@@ -1,6 +1,9 @@
 #include "app_version.h"
 
 const char g_patrol_fw_version_marker[] __attribute__((used, section(".fw_version"))) = PATROL_APP_FW_VERSION_MARKER;
+#if defined(ABOX_BOARD_V3)
+const char g_patrol_board_marker[] __attribute__((used, section(".fw_version"))) = "ABOX_BOARD=v3";
+#endif
 #if defined(ABOX_MCU_GD32F105)
 const char g_patrol_hardware_marker[] __attribute__((used, section(".fw_version"))) = "ABOX_MCU=GD32F105RCT6";
 #else

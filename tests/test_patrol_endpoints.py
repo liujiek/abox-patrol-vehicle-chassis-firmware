@@ -39,12 +39,14 @@ class PatrolEndpointsTests(unittest.TestCase):
             page = Path(temp) / "legacy.bin"
             page.write_bytes(legacy)
             exe = Path(temp) / "endpoints.exe"
-            for board, mcu in (("v1", "gd32f105"), ("v2", "stm32f105")):
+            for board, hardware in (("v1", "gd32f105_ec800_v1"), ("v2", "stm32f105_ec800_v1"),
+                                    ("v3", "gd32f105_ec800_v3")):
                 with self.subTest(board=board):
                     version = (ROOT / "VERSION").read_text().strip() + "-" + board
                     cmd = ["gcc", "-std=c11", "-O1", "-flto", "-fwhole-program", "-Wall", "-Wextra",
                            "-DABOX_MQTT_DEVICE_CA_SUPPORTED=1", f'-DPATROL_APP_FW_VERSION="{version}"',
-                           *(["-DABOX_MCU_GD32F105=1"] if board == "v1" else []),
+                           *(["-DABOX_MCU_GD32F105=1"] if board in ("v1", "v3") else []),
+                           *(["-DABOX_BOARD_V3=1"] if board == "v3" else []),
                            *["-I" + str(p) for p in includes], *map(str, sources), "-o", str(exe)]
                     built = subprocess.run(cmd, capture_output=True, text=True)
                     self.assertEqual(built.returncode, 0, built.stdout + built.stderr)
@@ -56,12 +58,14 @@ class PatrolEndpointsTests(unittest.TestCase):
                         self.assertEqual(request["mqttCaProfile"], "broker-rsa-v1")
                         self.assertEqual(request["mqttDeviceCaHost"], "mqtt.abox.ntiov.com")
                         self.assertEqual(request["appVersion"], version)
-                        self.assertEqual(request["hardwareContract"], f"patrol_vehicle_chassis_{mcu}_ec800_v1")
+                        self.assertEqual(request["hardwareContract"], f"patrol_vehicle_chassis_{hardware}")
                     self.assertTrue(first["vid"].startswith("PATROL-"))
                     self.assertEqual(repeat["vid"], "V" * 31)
                     self.assertEqual(info["timestamp"], 2**64 - 1)
                     self.assertEqual(info["data"]["requestId"], '"' * 63)
                     result = info["data"]["result"]
+                    self.assertEqual(result["otaScheme"], "boot_v2_nor" if board == "v3" else "boot_v2_ufs")
+                    self.assertEqual(result["bootFeatures"], 0x1D if board == "v3" else 0x0F)
                     self.assertEqual(result["otaCaProfile"], "device-ota-rsa-v1")
                     self.assertEqual(result["mqttDeviceCaHost"], "mqtt.abox.ntiov.com")
                     self.assertEqual(result["mqttHost"], "h" * 63)

@@ -23,6 +23,33 @@
             "cacheVariables": {
                 "CMAKE_BUILD_TYPE": "Release"
             }
+        },
+        {
+            "name": "board-release",
+            "hidden": true,
+            "inherits": "Release",
+            "cacheVariables": {
+                "PATROL_STEERING_EXECUTOR_ENABLED": "ON",
+                "PATROL_DRIVE_EXECUTOR_ENABLED": "ON",
+                "PATROL_CHASSIS_ACTUATION_ENABLED": "OFF",
+                "PATROL_CHASSIS_POWER_OUTPUT_ENABLED": "OFF",
+                "PATROL_ACTIVE_CAR": "0"
+            }
+        },
+        {
+            "name": "Release-v1",
+            "inherits": "board-release",
+            "cacheVariables": { "ABOX_BOARD_VERSION": "v1" }
+        },
+        {
+            "name": "Release-v2",
+            "inherits": "board-release",
+            "cacheVariables": { "ABOX_BOARD_VERSION": "v2" }
+        },
+        {
+            "name": "Release-v3",
+            "inherits": "board-release",
+            "cacheVariables": { "ABOX_BOARD_VERSION": "v3" }
         }
     ],
     "buildPresets": [
@@ -33,6 +60,9 @@
         {
             "name": "Release",
             "configurePreset": "Release"
-        }
+        },
+        { "name": "Release-v1", "configurePreset": "Release-v1" },
+        { "name": "Release-v2", "configurePreset": "Release-v2" },
+        { "name": "Release-v3", "configurePreset": "Release-v3" }
     ]
 }
