@@ -21,7 +21,7 @@
     "0x0803F000"
   ],
   "config_page": "0x0803F800",
-  "product_commit": "1d18113cf5846497d2c023fa8269145acfea6641",
+  "product_commit": "02aa1619951fde2997936be3dc2434dfee20ce95",
   "product_dirty": false,
   "platform_commit": "8e27364b7e45f8d981213e4214d1dcd10199335c",
   "platform_dirty": false,
