@@ -1,6 +1,8 @@
 # 巡防车底盘控制器
 
-`patrol_vehicle_chassis` 是使用 ABox V1/GD32F105 或 V2/STM32F105 与 FreeRTOS 的巡防车底盘控制器。源码版本由根目录 `VERSION` 维护；最新正式固件及哈希以 `dist/v1/` 和 `dist/v2/` 各自的 `release.manifest.json` 为准。构建成功、MQTT ACK 或 CAN 报文不等同于台架、实车或 OTA 现场验收。
+`patrol_vehicle_chassis` 是基于 FreeRTOS 的巡防车底盘控制器，支持 ABox V1、V2 和 V3。源码版本由根目录 `VERSION` 维护。最新正式固件及哈希以 `dist/v1/` 和 `dist/v2/` 各自的 `release.manifest.json` 为准。
+
+烧录时从 [firmware](firmware/) 选择版本，再选择以 `-V1`、`-V2` 或 `-V3` 结尾的板型目录。每个目录包含对应的 Boot、App、Full 和清单。V3 是关闭动力和运动输出的台架候选。详见[构建和烧录指南](docs/operations/项目交接与接手指南.md#选择板型和烧录包)。
 
 ## 固定边界
 

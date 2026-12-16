@@ -8,6 +8,9 @@ out/
 .dist-publish.lock
 **/*.elf
 **/*.bin
+!/firmware/patrol-chassis-*/patrol-chassis-*-V[123]/*.bin
+/.firmware-incoming-*/
+/firmware/.patrol-chassis-*-backup-*/
 **/*.map
 **/*.lst
 **/*.su

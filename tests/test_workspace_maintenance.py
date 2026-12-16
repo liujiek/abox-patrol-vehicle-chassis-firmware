@@ -74,9 +74,9 @@ def gd_frozen_boot(path: Path) -> None:
 
 
 def release_pair(path: Path, v1_suffix: str = "-v1", v2_suffix: str = "-v2",
-                 *, include_v3: bool = False) -> None:
+                 *, include_v3: bool = False, base_version: str = "patrol-chassis-0.2.16",
+                 product_commit: str = "a" * 40) -> None:
     platform = Path(__file__).resolve().parents[1] / "platform/targets"
-    base_version = "patrol-chassis-0.2.16"
     variants = [
         ("v1", "gd32f105_abox_boot", "GD32F105RCT6", base_version + v1_suffix, "abox-boot-2.3.0-gd", "gd32f105_ec800_v1"),
         ("v2", "stm32f105_abox_boot", "STM32F105RCT6", base_version + v2_suffix, "abox-boot-2.3.0", "stm32f105_ec800_v1"),
@@ -98,7 +98,8 @@ def release_pair(path: Path, v1_suffix: str = "-v1", v2_suffix: str = "-v2",
             (variant / name).write_bytes(data)
         manifest = {"manifest_version": 3, "product": "patrol_vehicle_chassis", "version": version,
                     "configuration": "Release", "board": board, "hardware": hardware, "boot_version": boot_version,
-                    "product_commit": "test-product", "platform_commit": "test-platform",
+                    "product_commit": product_commit, "platform_commit": "b" * 40,
+                    "version_marker": "PATROL_VEHICLE_CHASSIS_FW_VERSION=" + version, "ota_scheme": "boot_v2_ufs",
                     "product_dirty": False, "platform_dirty": False, "startup_motion_permit": False,
                     "steering_executor_compiled": True, "drive_executor_compiled": True,
                     "actuation_enabled": True, "power_output_enabled": True, "active_car": 0,
@@ -115,12 +116,105 @@ def release_pair(path: Path, v1_suffix: str = "-v1", v2_suffix: str = "-v2",
         (variant / "release.manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
 
 
+def bundle_stage(path: Path, version: str, commit: str = "a" * 40) -> None:
+    release_pair(path, include_v3=True, base_version=version, product_commit=commit)
+    mp = path / "v3/release.manifest.json"
+    manifest = json.loads(mp.read_text())
+    manifest.update(product_dirty=False, actuation_enabled=False, power_output_enabled=False)
+    mp.write_text(json.dumps(manifest))
+
+
+def hashes(directory: Path) -> dict[str, str]:
+    return {p.relative_to(directory).as_posix(): store.digest(p) for p in directory.rglob("*") if p.is_file()}
+
+
 class WorkspaceMaintenanceTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         (self.root / "docs/operations/evidence").mkdir(parents=True)
+
+    def test_versioned_bundle_preserves_other_versions_and_matches_each_board(self):
+        firmware = self.root / "firmware"
+        dist = self.root / "dist"
+        previous = "patrol-chassis-0.2.114"
+        bundle_stage(self.root / "old", previous)
+        store.publish_bundle(self.root, self.root / "old", previous)
+        saved = hashes(firmware / previous)
+        version = "patrol-chassis-1.0.0"
+        stage = self.root / "stage"
+        bundle_stage(stage, version)
+        store.publish_bundle(self.root, stage, version)
+        package = firmware / version
+        store.validate_bundle(package, version)
+        self.assertEqual({p.name for p in package.iterdir()}, {f"{version}-V{i}" for i in (1, 2, 3)})
+        self.assertEqual({p.name for p in dist.iterdir()}, {"v1", "v2"})
+        self.assertEqual(hashes(firmware / previous), saved)
+        for board in ("v1", "v2", "v3"):
+            files = hashes(package / f"{version}-{board.upper()}")
+            self.assertEqual(files, hashes(stage / board))
+            if board != "v3":
+                self.assertEqual(files, hashes(dist / board))
+
+    def test_versioned_bundle_rejects_mixed_or_incomplete_stages_before_publication(self):
+        version = "patrol-chassis-1.0.0"
+        stage, retry = self.root / "stage", self.root / "retry"
+        bundle_stage(stage, version)
+        store.publish_bundle(self.root, stage, version)
+        bundle_stage(retry, version, "c" * 40)
+        dist, firmware = self.root / "dist", self.root / "firmware"
+        baseline = hashes(dist), hashes(firmware)
+        mp = retry / "v3/release.manifest.json"
+        valid = json.loads(mp.read_text())
+        for changes in ({"board": "v1"}, {"product_commit": "d" * 40}, {"platform_commit": "e" * 40},
+                        {"product_dirty": True}, {"candidate": False}, {"version_marker": "wrong"},
+                        {"actuation_enabled": True, "power_output_enabled": True}):
+            with self.subTest(changes=changes):
+                mp.write_text(json.dumps({**valid, **changes}))
+                with self.assertRaises(ValueError):
+                    store.publish_bundle(self.root, retry, version)
+                self.assertEqual((hashes(dist), hashes(firmware)), baseline)
+        mp.write_text(json.dumps(valid))
+        with self.assertRaises(ValueError):
+            store.publish_bundle(self.root, retry, "patrol-chassis-1.0.1")
+        extra = retry / "notes.txt"
+        extra.write_text("unexpected")
+        with self.assertRaises(ValueError):
+            store.publish_bundle(self.root, retry, version)
+        extra.unlink()
+        (retry / "v3").rename(self.root / "missing-v3")
+        with self.assertRaises(ValueError):
+            store.publish_bundle(self.root, retry, version)
+        # A valid V3 from a different version must still be rejected alongside V1 and V2.
+        bundle_stage(self.root / "next", "patrol-chassis-1.0.1", "c" * 40)
+        (self.root / "next/v3").rename(retry / "v3")
+        with self.assertRaises(ValueError):
+            store.publish_bundle(self.root, retry, version)
+        self.assertEqual((hashes(dist), hashes(firmware)), baseline)
+
+    def test_versioned_bundle_rolls_back_both_outputs_and_allows_same_version_rebuild(self):
+        version = "patrol-chassis-1.0.0"
+        stage, retry = self.root / "stage", self.root / "retry"
+        bundle_stage(stage, version)
+        store.publish_bundle(self.root, stage, version)
+        bundle_stage(retry, version, "c" * 40)
+        dist, firmware = self.root / "dist", self.root / "firmware"
+        baseline = hashes(dist), hashes(firmware)
+        replace = os.replace
+
+        def fail_dist_swap(src, dst):
+            if Path(dst) == dist and "incoming" in str(src):
+                self.assertEqual(hashes(firmware / version / f"{version}-V3"), hashes(retry / "v3"))
+                raise OSError("simulated dist swap failure")
+            return replace(src, dst)
+
+        with patch.object(store.os, "replace", side_effect=fail_dist_swap), self.assertRaises(OSError):
+            store.publish_bundle(self.root, retry, version)
+        self.assertEqual((hashes(dist), hashes(firmware)), baseline)
+        store.publish_bundle(self.root, retry, version)
+        self.assertEqual(hashes(firmware / version / f"{version}-V3"), hashes(retry / "v3"))
+        self.assertEqual(hashes(dist / "v1"), hashes(retry / "v1"))
 
     def test_v3_package_is_bound_to_nor_and_separate_from_formal_pair(self):
         stage = self.root / "stage"

@@ -82,7 +82,7 @@ if ($manifests.Count -gt 1) { throw 'Ambiguous firmware manifests. Use a single 
 $release = $manifests.Count -eq 1 -and $manifests[0].Name -eq 'release.manifest.json'
 $debug = $manifests.Count -eq 1 -and $manifests[0].Name -eq 'debug.manifest.json'
 if ($Board -eq 'v3' -and $Mode -eq 'Full' -and -not $release) {
-    throw 'V3 Full requires its matching release.manifest.json from out/candidates/v3.'
+    throw 'V3 Full requires its matching release.manifest.json in the same board directory.'
 }
 $suffix = @{ v1 = '-(v1|gd)'; v2 = '(-(v2|st))?'; v3 = '-v3' }[$Board]
 $versionPattern = '^patrol-chassis-[0-9]+\.[0-9]+\.[0-9]+' + $suffix + '\z'

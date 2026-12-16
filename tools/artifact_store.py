@@ -1,7 +1,8 @@
-"""Validate firmware sets and replace a single managed output, with rollback."""
+"""Validate and publish firmware sets, rolling back failed directory swaps."""
 from __future__ import annotations
 
 import argparse
+from contextlib import ExitStack, contextmanager
 import hashlib
 import importlib.util
 import json
@@ -11,6 +12,7 @@ import re
 import shutil
 import stat
 import struct
+import tempfile
 import uuid
 import zlib
 
@@ -212,6 +214,10 @@ def validate_release_pair(directory: Path) -> None:
             not p.is_dir() or p.is_symlink() for p in directory.iterdir()):
         raise ValueError("Release root must contain exactly the v1 and v2 directories")
     v1, v2 = (validate_variant(directory / board, board) for board in ("v1", "v2"))
+    check_pair(v1, v2)
+
+
+def check_pair(v1: dict, v2: dict) -> None:
     v2_version = v2["version"]
     paired_suffixes = {"-v2": "-v1", "-st": "-gd"}
     v2_suffix = v2_version[-3:]
@@ -231,6 +237,101 @@ def validate_release_pair(directory: Path) -> None:
             raise ValueError(f"Release variants disagree on {field}")
 
 
+def check_version(version: str) -> None:
+    if not re.fullmatch(r"patrol-chassis-[0-9]+\.[0-9]+\.[0-9]+", version) or len(version) > 28:
+        raise ValueError("Expected base firmware version patrol-chassis-x.y.z")
+
+
+def validate_bundle(directory: Path, version: str, *, staged: bool = False) -> None:
+    """The folder uses -Vn, while the embedded version and OTA use -vn."""
+    check_version(version)
+    checked_tree(directory.parent, directory)
+    boards = ("v1", "v2", "v3")
+    names = {b: b if staged else f"{version}-{b.upper()}" for b in boards}
+    if not staged and directory.name != version:
+        raise ValueError("Firmware folder must match the base version")
+    if {p.name for p in directory.iterdir()} != set(names.values()) or any(
+            not (directory / name).is_dir() for name in names.values()):
+        raise ValueError("Firmware bundle requires exactly the three matching board directories")
+    manifests = {}
+    for board, name in names.items():
+        m = validate_variant(directory / name, board, candidate=board == "v3")
+        expected = f"{version}-{board}"
+        scheme = "boot_v2_nor" if board == "v3" else "boot_v2_ufs"
+        if (m["version"] != expected or m.get("ota_scheme") != scheme or
+                m.get("version_marker") != "PATROL_VEHICLE_CHASSIS_FW_VERSION=" + expected or
+                m["product_dirty"] is not False or m["platform_dirty"] is not False):
+            raise ValueError(f"Wrong version, OTA scheme or build state for {board}")
+        for field in ("product_commit", "platform_commit"):
+            if not m.get(field) or (manifests and m[field] != manifests["v1"][field]):
+                raise ValueError(f"Firmware variants disagree on {field}")
+        manifests[board] = m
+    check_pair(manifests["v1"], manifests["v2"])
+    v3 = manifests["v3"]
+    if v3.get("actuation_enabled") is not False or v3.get("power_output_enabled") is not False:
+        raise ValueError("V3 in the versioned bundle must have both outputs disabled")
+
+
+@contextmanager
+def publication_lock(target: Path):
+    lock = target.with_name(f".{target.name}-publish.lock")
+    handle = lock.open("x")
+    try:
+        yield
+    finally:
+        handle.close()
+        lock.unlink()
+
+
+def install(root: Path, *outputs: tuple[Path, Path]) -> None:
+    """Install validated directories together. Keep backups until every rename succeeds."""
+    backups = []
+    with ExitStack() as rollback:
+        for incoming, target in outputs:
+            if target.exists():
+                backup = target.with_name(f".{target.name}-backup-{uuid.uuid4().hex}")
+                os.replace(target, backup)
+                rollback.callback(os.replace, backup, target)
+                backups.append(backup)
+            os.replace(incoming, target)
+            rollback.callback(os.replace, target, incoming)
+        rollback.pop_all()
+    for backup in backups:
+        remove_tree(root, backup)
+
+
+def publish_bundle(root: Path, stage: Path, version: str) -> None:
+    """Publish only this version and the platform's two formal dist variants."""
+    check_version(version)
+    root, stage = root.absolute(), stage.absolute()
+    target = checked_path(root, root / "firmware" / version)
+    dist = checked_path(root, root / "dist")
+    for output in (dist, target):
+        if stage == output or stage.is_relative_to(output) or output.is_relative_to(stage):
+            raise ValueError("Stage and output overlap")
+    validate_bundle(stage, version, staged=True)
+    with publication_lock(dist), tempfile.TemporaryDirectory(dir=root, prefix=".firmware-incoming-") as tmp:
+        checked_tree(root, dist)
+        if target.exists():
+            # Never discard files a user added to an existing package.
+            validate_bundle(target, version)
+        package, pair = Path(tmp) / version, Path(tmp) / "dist"
+        for board in ("v1", "v2", "v3"):
+            leaf = package / f"{version}-{board.upper()}"
+            shutil.copytree(stage / board, leaf)
+            if board != "v3":
+                shutil.copytree(leaf, pair / board)
+        validate_bundle(package, version)
+        validate_release_pair(pair)
+        for board in ("v1", "v2"):
+            leaf = package / f"{version}-{board.upper()}"
+            for image in leaf.iterdir():
+                if digest(image) != digest(pair / board / image.name):
+                    raise ValueError(f"Versioned and formal copies differ for {board}/{image.name}")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        install(root, (package, target), (pair, dist))
+
+
 def publish(root: Path, stage: Path, destination: str) -> None:
     if destination not in DESTINATIONS:
         raise ValueError("Unsupported output directory")
@@ -245,11 +346,7 @@ def publish(root: Path, stage: Path, destination: str) -> None:
     target.parent.mkdir(parents=True, exist_ok=True)
     token = uuid.uuid4().hex
     incoming = target.with_name(f".{target.name}-incoming-{token}")
-    backup = target.with_name(f".{target.name}-backup-{token}")
-    # Exclusive lock prevents competing publishers from replacing each other's backup.
-    lock = target.with_name(f".{target.name}-publish.lock")
-    handle = lock.open("x")
-    try:
+    with publication_lock(target):
         if DESTINATIONS[destination] == "gd_frozen_boot" and target.exists():
             validate(target, "gd_frozen_boot")
             if any((target / name).read_bytes() != (stage / name).read_bytes()
@@ -259,32 +356,27 @@ def publish(root: Path, stage: Path, destination: str) -> None:
         try:
             shutil.copytree(stage, incoming)
             validate(incoming, DESTINATIONS[destination])
-            if target.exists():
-                os.replace(target, backup)
-            try:
-                os.replace(incoming, target)
-            except BaseException:
-                if backup.exists():
-                    os.replace(backup, target)
-                raise
-            if backup.exists():
-                remove_tree(root, backup)
+            install(root, (incoming, target))
         finally:
             if incoming.exists():
                 remove_tree(root, incoming)
-    finally:
-        handle.close()
-        lock.unlink()
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, required=True)
     parser.add_argument("--stage", type=Path, required=True)
-    parser.add_argument("--destination", choices=DESTINATIONS, required=True)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--destination", choices=DESTINATIONS)
+    mode.add_argument("--bundle-version", help="Build the versioned three-board folder and the formal pair")
     parser.add_argument("--validate-only", action="store_true")
     args = parser.parse_args()
-    if args.validate_only:
+    if args.bundle_version is not None:
+        if args.validate_only:
+            validate_bundle(args.stage, args.bundle_version)
+        else:
+            publish_bundle(args.root, args.stage, args.bundle_version)
+    elif args.validate_only:
         validate(args.stage, DESTINATIONS[args.destination])
     else:
         publish(args.root, args.stage, args.destination)
