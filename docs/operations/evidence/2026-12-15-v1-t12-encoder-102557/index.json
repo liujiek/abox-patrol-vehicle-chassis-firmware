@@ -1,0 +1,29 @@
+{
+  "product": "patrol_vehicle_chassis",
+  "version": "patrol-chassis-0.2.114-v1",
+  "app_sha256": "f43f8da2a78cb7ef0d36723d29b1f13d98fac4aa1b4b7d38820e2df8bd59d96e",
+  "utc_offset": "+08:00",
+  "observation": "CANalyst-II CH1=CAN1, CH2=CAN2, 500 kbit/s, listen-only. Later SWD samples were taken independently on the running MCU. UART transition timestamps are host read windows, not bus waveforms.",
+  "files": [
+    {
+      "name": "can12-passive-20261215-102557.csv",
+      "bytes": 36985,
+      "sha256": "875c3ca2a7a2166c7a045d2de46d0155ad736508cc4de29afc1279e497f8a1d8"
+    },
+    {
+      "name": "v1-control-swd-20261215-102925.csv",
+      "bytes": 59014,
+      "sha256": "c2d68beb7448c5b46dc06224354c0e7509ab9a14ffc8b45c135d2f41a42d934f"
+    },
+    {
+      "name": "v1-control-swd-20261215-102925.json",
+      "bytes": 786,
+      "sha256": "880d3435068f658f9c95dba0c0480ea696c494bc484ae7139ddd1c41c6e150de"
+    },
+    {
+      "name": "v1-uart5-swd-20261215-103058.json",
+      "bytes": 4867,
+      "sha256": "40db0b7798036e5e211ba4d236f851d5d9ff50508bf58cb5ec61987a1465b1bb"
+    }
+  ]
+}

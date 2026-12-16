@@ -1,0 +1,178 @@
+{
+  "filtered_log_ms": [
+    [
+      2657583,
+      "[tag] PWR"
+    ],
+    [
+      2660296,
+      "[tag] PWR"
+    ],
+    [
+      2660303,
+      "I COORD startup waiting; motor angle unavailable, motion blocked"
+    ],
+    [
+      2660743,
+      "I COORD startup ready center=-8369"
+    ],
+    [
+      2720808,
+      "W REMOTE MQTT runtime change revoked motion session and targets"
+    ],
+    [
+      2720808,
+      "[tag] CLOUD"
+    ],
+    [
+      2730877,
+      "[tag] MQTT_TLS"
+    ],
+    [
+      2730877,
+      "[tag] MQTT_TRIAL"
+    ],
+    [
+      2730877,
+      "[tag] MQTT_TLS"
+    ],
+    [
+      2731823,
+      "[tag] MQTT_TLS"
+    ],
+    [
+      2731823,
+      "[tag] MQTT_TRIAL"
+    ],
+    [
+      2731823,
+      "[tag] MQTT_TLS"
+    ],
+    [
+      2733547,
+      "[tag] OTA"
+    ]
+  ],
+  "samples": [
+    {
+      "now": "2026-12-15T11:00:48.601+08:00",
+      "tick": 2810400,
+      "A": 2,
+      "armed": 1,
+      "seq": 69826,
+      "phy": true,
+      "active": 1,
+      "enable": 1,
+      "stop": 0,
+      "fault": 0,
+      "gate": 0,
+      "valid": 1,
+      "power_cmd": 1,
+      "requested": [
+        0,
+        0,
+        0
+      ],
+      "rpms": [
+        0,
+        0
+      ],
+      "enc": 6,
+      "enc_age": 47,
+      "transport": 22771,
+      "time_out": 0,
+      "abort": 36,
+      "lease": 267
+    },
+    {
+      "now": "2026-12-15T11:00:48.791+08:00",
+      "tick": 2810590,
+      "A": 2,
+      "armed": 1,
+      "seq": 69831,
+      "phy": true,
+      "active": 1,
+      "enable": 1,
+      "stop": 0,
+      "fault": 0,
+      "gate": 0,
+      "valid": 1,
+      "power_cmd": 1,
+      "requested": [
+        0,
+        0,
+        0
+      ],
+      "rpms": [
+        0,
+        0
+      ],
+      "enc": 6,
+      "enc_age": 125,
+      "transport": 22771,
+      "time_out": 0,
+      "abort": 36,
+      "lease": 277
+    },
+    {
+      "now": "2026-12-15T11:00:48.981+08:00",
+      "tick": 2810781,
+      "A": 2,
+      "armed": 1,
+      "seq": 69836,
+      "phy": true,
+      "active": 1,
+      "enable": 1,
+      "stop": 0,
+      "fault": 0,
+      "gate": 0,
+      "valid": 1,
+      "power_cmd": 1,
+      "requested": [
+        0,
+        0,
+        0
+      ],
+      "rpms": [
+        0,
+        0
+      ],
+      "enc": 6,
+      "enc_age": 92,
+      "transport": 22771,
+      "time_out": 0,
+      "abort": 36,
+      "lease": 286
+    },
+    {
+      "now": "2026-12-15T11:00:49.172+08:00",
+      "tick": 2810971,
+      "A": 2,
+      "armed": 1,
+      "seq": 69841,
+      "phy": true,
+      "active": 1,
+      "enable": 1,
+      "stop": 0,
+      "fault": 0,
+      "gate": 0,
+      "valid": 1,
+      "power_cmd": 1,
+      "requested": [
+        0,
+        0,
+        0
+      ],
+      "rpms": [
+        0,
+        0
+      ],
+      "enc": 6,
+      "enc_age": 58,
+      "transport": 22771,
+      "time_out": 0,
+      "abort": 36,
+      "lease": 256
+    }
+  ]
+}

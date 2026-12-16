@@ -1,0 +1,18 @@
+{
+  "product": "patrol_vehicle_chassis",
+  "app": "patrol-chassis-0.2.114-v1",
+  "utc_offset": "+08:00",
+  "observation": "Running MCU read-only SWD samples from 11:10:27 to 11:10:32. Operator confirmed adapter A/B physically disconnected and remote switched off. No CAN2 increment. No bus voltage or waveform acquisition. Filtered RAM log entries in the JSON predate this interval.",
+  "files": [
+    {
+      "name": "v1-control-swd-20261215-111027.csv",
+      "bytes": 24791,
+      "sha256": "e8eca0197dab8fbd628663388cbc8cc957722eb806195a294cc7758539ad28ae"
+    },
+    {
+      "name": "v1-control-swd-20261215-111027.json",
+      "bytes": 418,
+      "sha256": "662cdf2e5fd91ad801fd6062613d3b9909d0a3002babaf2f96763f1baccb5c5a"
+    }
+  ]
+}

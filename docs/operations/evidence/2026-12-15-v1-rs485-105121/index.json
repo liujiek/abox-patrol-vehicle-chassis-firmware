@@ -1,0 +1,44 @@
+{
+  "product": "patrol_vehicle_chassis",
+  "app": "patrol-chassis-0.2.114-v1",
+  "utc_offset": "+08:00",
+  "mode": "Passive COM8 19200 8N1 and read-only SWD. Timestamps of USB chunks are not wire-level timestamps.",
+  "reference": "10:42:24 SWD before change of tap; 10:51:21 A-BOX RS485, 10:51:39 simultaneous SWD; 10:52:32 SWD after closing COM8. No physical disconnect test.",
+  "files": [
+    {
+      "name": "abox-rs485-rx-20261215-105121.csv",
+      "bytes": 47479,
+      "sha256": "b7df5ae1116012047caf113d8dd3b69f040bca08d2cbd4b22687e8fece74cbdc"
+    },
+    {
+      "name": "v1-control-swd-20261215-104224.csv",
+      "bytes": 36665,
+      "sha256": "6a3f1bf92ebdd58b4d3e3e3cf5170a341a378b9d72d92afe4e17a64554ee91a2"
+    },
+    {
+      "name": "v1-control-swd-20261215-104224.json",
+      "bytes": 421,
+      "sha256": "e7c446e376cbcffbebf4e68db581dda1d8322145a7b39021138445639545f219"
+    },
+    {
+      "name": "v1-control-swd-20261215-105139.csv",
+      "bytes": 116653,
+      "sha256": "4708f34459842acf39c56861e207f55226583cb4890f890e16c9d2b4979dc106"
+    },
+    {
+      "name": "v1-control-swd-20261215-105139.json",
+      "bytes": 235,
+      "sha256": "08d38df73934e3b131e63dcdd1a2b43df92a47092b75320d3326119f0b8b5672"
+    },
+    {
+      "name": "v1-control-swd-20261215-105232.csv",
+      "bytes": 97817,
+      "sha256": "8c9221fecef64dfcde0121ba9dcfdc02bad5cbe926cf4ee09650c15ee59ff383"
+    },
+    {
+      "name": "v1-control-swd-20261215-105232.json",
+      "bytes": 235,
+      "sha256": "d5c037421f35408364fe5112d11239b78e4900e7f6657812e9108af299171d54"
+    }
+  ]
+}

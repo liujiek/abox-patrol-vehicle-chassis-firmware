@@ -1,0 +1,49 @@
+{
+  "product": "patrol_vehicle_chassis",
+  "app": "patrol-chassis-0.2.114-v1",
+  "app_sha256": "f43f8da2a78cb7ef0d36723d29b1f13d98fac4aa1b4b7d38820e2df8bd59d96e",
+  "utc_offset": "+08:00",
+  "observation": "CANalyst-II CH1 CAN1 CH2 CAN2 listen-only 500 kbit/s, COM8 19200 8N1 read-only, simultaneous 150 s. Host timestamps include USB delivery latency. SWD sampling is separate, not atomic. Two SWD RAM read errors ended the segments at 10:58:24.260 and 10:59:45.614 (last successful samples). Subsequent filtered logs and snapshots are separate observations. No physical motion or power measurement.",
+  "files": [
+    {
+      "name": "can12-passive-20261215-105733.csv",
+      "bytes": 2027390,
+      "sha256": "dd30b92b2ee7b8d7eae299e525b37d9b27a7a7cc67afb94d76ecdfc71b038d9a"
+    },
+    {
+      "name": "abox-rs485-rx-20261215-105734.csv",
+      "bytes": 112449,
+      "sha256": "84fa2d7ee26c6fd4db394d309997cf5d9ca8f52cfc78b79b508453512c261a9f"
+    },
+    {
+      "name": "v1-control-swd-20261215-105735.csv",
+      "bytes": 514967,
+      "sha256": "1a24693a76882f8be6da3bb281f42ac1f9119cebd9a954d63114dd09ee2cca50"
+    },
+    {
+      "name": "v1-control-swd-20261215-105735.json",
+      "bytes": 612,
+      "sha256": "7a379063e8b1aec7059effc54e8de0aa69f223b7217f11f182bcab03a35f49e3"
+    },
+    {
+      "name": "v1-control-swd-20261215-105857.csv",
+      "bytes": 141703,
+      "sha256": "9fb13e889db726d2b8222b539f2220ed25d804c9c50a065cd5806a22b0a0c8f8"
+    },
+    {
+      "name": "v1-control-swd-20261215-105857.json",
+      "bytes": 792,
+      "sha256": "5f96285da974e3bb7f5277f49a98632ea3a1e0064db0be684a03ddfc621413a5"
+    },
+    {
+      "name": "t12-postcheck-20261215-110049.json",
+      "bytes": 3046,
+      "sha256": "2754eaa6ad21cf2e87d25af36f43ce9d56db746f50f334dd76fce5c3c61f721b"
+    },
+    {
+      "name": "t12-network-20261215-110128.json",
+      "bytes": 1062,
+      "sha256": "80854f9729dcb5f66394b2374c2304e3919f45f039695b263ed7d2ce840e4d08"
+    }
+  ]
+}

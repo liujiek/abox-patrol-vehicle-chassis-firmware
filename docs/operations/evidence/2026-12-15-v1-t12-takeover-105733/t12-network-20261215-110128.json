@@ -1,0 +1,55 @@
+{
+  "filtered_log_ms": [
+    [
+      2660303,
+      "I COORD startup waiting; motor angle unavailable, motion blocked"
+    ],
+    [
+      2660743,
+      "I COORD startup ready center=-8369"
+    ],
+    [
+      2720808,
+      "W REMOTE MQTT runtime change revoked motion session and targets"
+    ],
+    [
+      2720808,
+      "W CLOUD MQTT transport blocked; restart EC800"
+    ],
+    [
+      2730877,
+      "E MQTT_TLS runtime failed stage=await-enrollment; no plaintext fallback"
+    ],
+    [
+      2731823,
+      "E MQTT_TLS runtime failed stage=await-enrollment; no plaintext fallback"
+    ]
+  ],
+  "sample": {
+    "now": "2026-12-15T11:01:28.446+08:00",
+    "tick": 2850247,
+    "A": 2,
+    "armed": 1,
+    "phy": true,
+    "active": 1,
+    "enable": 1,
+    "stop": 0,
+    "fault": 0,
+    "gate": 0,
+    "coord": 1,
+    "power_cmd": 1,
+    "requested": [
+      0,
+      0,
+      0
+    ],
+    "rpms": [
+      0,
+      0
+    ],
+    "enc": 6,
+    "enc_age": 22,
+    "transport": 22771,
+    "lease": 263
+  }
+}

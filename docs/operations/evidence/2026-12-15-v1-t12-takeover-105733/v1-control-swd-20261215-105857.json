@@ -1,0 +1,32 @@
+{
+  "captured": "2026-12-15T10:58:57.910+08:00",
+  "version": "patrol-chassis-0.2.114-v1",
+  "app_sha256": "f43f8da2a78cb7ef0d36723d29b1f13d98fac4aa1b4b7d38820e2df8bd59d96e",
+  "matched_flash": true,
+  "filtered_ram_log_ms": [
+    [
+      2483223,
+      "I COORD startup waiting; motor angle unavailable, motion blocked"
+    ],
+    [
+      2490223,
+      "W COORD startup timeout gate=4; power off"
+    ],
+    [
+      2536663,
+      "I COORD startup waiting; motor angle unavailable, motion blocked"
+    ],
+    [
+      2543673,
+      "W COORD startup timeout gate=4; power off"
+    ],
+    [
+      2660303,
+      "I COORD startup waiting; motor angle unavailable, motion blocked"
+    ],
+    [
+      2660743,
+      "I COORD startup ready center=-8369"
+    ]
+  ]
+}
