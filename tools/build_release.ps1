@@ -203,7 +203,7 @@ try {
     if ($bundle) {
         & python (Join-Path $PSScriptRoot 'artifact_store.py') --root $product --stage $release --bundle-version $version
         if ($LASTEXITCODE -ne 0) { throw "Firmware bundle publication failed for $version." }
-        $packagePath = Join-Path $product "firmware/$version"
+        $packagePath = Join-Path $product "OUT/$version"
         Write-Host "V1/V2 releases in dist. Firmware package including the V3 candidate in $packagePath"
         return
     }

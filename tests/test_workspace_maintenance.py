@@ -16,6 +16,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import artifact_store as store
 import clean_workspace as clean
+import make_bootstate_image as bootstate
 
 
 def candidate(path: Path, version: str = "patrol-chassis-0.2.16") -> None:
@@ -90,6 +91,8 @@ def release_pair(path: Path, v1_suffix: str = "-v1", v2_suffix: str = "-v2",
         app = (struct.pack("<II", 0x20010000, 0x08008009) +
                ("PATROL_VEHICLE_CHASSIS_FW_VERSION=" + version).encode() + b"\0" +
                ("ABOX_MCU=" + mcu).encode() + b"\0")
+        # Model a same-version rebuild whose App CRC changes with the test commit.
+        app += product_commit.encode("ascii") + b"\0"
         if board == "v3":
             app += b"ABOX_BOARD=v3\0"
         boot_name = "ABox_GD_V3_NOR_Boot.bin" if board == "v3" else store.BOOT
@@ -166,36 +169,103 @@ class WorkspaceMaintenanceTests(unittest.TestCase):
         store.validate(stage / "v3", "images_v3")
         store.validate_bundle(stage, version, staged=True)
 
+    def assert_bundle_board(self, leaf: Path, stage: Path):
+        expected = hashes(stage)
+        self.assertEqual(set(expected), {store.APP, store.BOOT, store.FULL, "release.manifest.json"})
+        version = json.loads((stage / "release.manifest.json").read_text())["version"]
+        record = bootstate.make_record(stage / store.APP, version)
+        for name, page in (("astate.bin", record.ljust(0x800, b"\xff")), ("bstate.bin", b"\xff" * 0x800)):
+            expected[name] = hashlib.sha256(page).hexdigest()
+        self.assertEqual(hashes(leaf), expected)
+
     def test_versioned_bundle_preserves_other_versions_and_matches_each_board(self):
-        firmware = self.root / "firmware"
+        out = self.root / "OUT"
         dist = self.root / "dist"
         previous = "patrol-chassis-0.2.114"
         bundle_stage(self.root / "old", previous)
         store.publish_bundle(self.root, self.root / "old", previous)
-        saved = hashes(firmware / previous)
+        saved = hashes(out / previous)
+        self.assertTrue(saved)
         version = "patrol-chassis-1.0.0"
         stage = self.root / "stage"
         bundle_stage(stage, version)
         store.publish_bundle(self.root, stage, version)
-        package = firmware / version
+        package = out / version
         store.validate_bundle(package, version)
         self.assertEqual({p.name for p in package.iterdir()},
                          {f"{version}-V{i}{suffix}" for i in (1, 2, 3) for suffix in ("", ".bin")})
         self.assertEqual({p.name for p in dist.iterdir()}, {"v1", "v2"})
-        self.assertEqual(hashes(firmware / previous), saved)
+        self.assertEqual(hashes(out / previous), saved)
         for board in ("v1", "v2", "v3"):
-            files = hashes(package / f"{version}-{board.upper()}")
-            self.assertEqual(files, hashes(stage / board))
-            self.assertEqual(store.digest(package / f"{version}-{board.upper()}.bin"), files[store.FULL])
+            self.assert_bundle_board(package / f"{version}-{board.upper()}", stage / board)
+            self.assertEqual(store.digest(package / f"{version}-{board.upper()}.bin"),
+                             store.digest(stage / board / store.FULL))
             if board != "v3":
-                self.assertEqual(files, hashes(dist / board))
+                self.assertEqual(hashes(dist / board), hashes(stage / board))
+
+    def test_bundle_requires_both_bootstate_pages_bound_to_the_board_and_version(self):
+        version = "patrol-chassis-1.0.2"
+        stage = self.root / "stage"
+        bundle_stage(stage, version)
+        store.publish_bundle(self.root, stage, version)
+        package = self.root / "OUT" / version
+        baseline = hashes(package)
+        for board in ("V1", "V2", "V3"):
+            leaf = package / f"{version}-{board}"
+            for name in ("astate.bin", "bstate.bin"):
+                page = leaf / name
+                valid = page.read_bytes()
+                with self.subTest(board=board, page=name, problem="missing"):
+                    page.unlink()
+                    with self.assertRaises(ValueError):
+                        store.validate_bundle(package, version)
+                with self.subTest(board=board, page=name, problem="corrupt padding"):
+                    page.write_bytes(valid[:-1] + b"\x00")
+                    with self.assertRaises(ValueError):
+                        store.validate_bundle(package, version)
+                page.write_bytes(valid)
+
+        a = package / f"{version}-V3/astate.bin"
+        valid = a.read_bytes()
+        other_board = package / f"{version}-V1/astate.bin"
+        stale_version = bootstate.make_record(stage / "v3" / store.APP, "patrol-chassis-1.0.1-v3")
+        for problem, data in (("wrong board", other_board.read_bytes()),
+                              ("wrong version", stale_version.ljust(0x800, b"\xff")),
+                              ("corrupted record", bytes([valid[0] ^ 1]) + valid[1:]),
+                              ("truncated page", valid[:-1])):
+            with self.subTest(problem=problem):
+                a.write_bytes(data)
+                with self.assertRaises(ValueError):
+                    store.validate_bundle(package, version)
+
+        # Recreate a partially populated folder from an earlier packaging tool.
+        for page in package.glob("*/?state.bin"):
+            page.unlink()
+        store.publish_bundle(self.root, stage, version)
+        store.validate_bundle(package, version)
+        self.assertEqual(hashes(package), baseline)
+
+        # A valid state page is still an unexpected extra file in a formal pair or build stage.
+        for name in ("astate.bin", "bstate.bin"):
+            data = (package / f"{version}-V1" / name).read_bytes()
+            with self.subTest(extra=name):
+                extra = stage / "v1" / name
+                extra.write_bytes(data)
+                with self.assertRaises(ValueError):
+                    store.validate_bundle(stage, version, staged=True)
+                extra.unlink()
+                extra = self.root / "dist/v1" / name
+                extra.write_bytes(data)
+                with self.assertRaises(ValueError):
+                    store.validate_release_pair(self.root / "dist")
+                extra.unlink()
 
     def test_named_images_are_checked_and_user_files_are_protected(self):
         version = "patrol-chassis-1.0.0"
         stage = self.root / "stage"
         bundle_stage(stage, version)
         store.publish_bundle(self.root, stage, version)
-        package = self.root / "firmware" / version
+        package = self.root / "OUT" / version
         (package / f"{version}-V3.bin").write_bytes((package / f"{version}-V1.bin").read_bytes())
         with self.assertRaisesRegex(ValueError, "Named image"):
             store.validate_bundle(package, version)
@@ -211,8 +281,8 @@ class WorkspaceMaintenanceTests(unittest.TestCase):
         bundle_stage(stage, version)
         store.publish_bundle(self.root, stage, version)
         bundle_stage(retry, version, "c" * 40)
-        dist, firmware = self.root / "dist", self.root / "firmware"
-        baseline = hashes(dist), hashes(firmware)
+        dist, out = self.root / "dist", self.root / "OUT"
+        baseline = hashes(dist), hashes(out)
         mp = retry / "v3/release.manifest.json"
         valid = json.loads(mp.read_text())
         for changes in ({"board": "v1"}, {"product_commit": "d" * 40}, {"platform_commit": "e" * 40},
@@ -226,7 +296,7 @@ class WorkspaceMaintenanceTests(unittest.TestCase):
                 mp.write_text(json.dumps({**valid, **changes}))
                 with self.assertRaises(ValueError):
                     store.publish_bundle(self.root, retry, version)
-                self.assertEqual((hashes(dist), hashes(firmware)), baseline)
+                self.assertEqual((hashes(dist), hashes(out)), baseline)
         mp.write_text(json.dumps(valid))
         with self.assertRaises(ValueError):
             store.publish_bundle(self.root, retry, "patrol-chassis-1.0.1")
@@ -243,7 +313,7 @@ class WorkspaceMaintenanceTests(unittest.TestCase):
         (self.root / "next/v3").rename(retry / "v3")
         with self.assertRaises(ValueError):
             store.publish_bundle(self.root, retry, version)
-        self.assertEqual((hashes(dist), hashes(firmware)), baseline)
+        self.assertEqual((hashes(dist), hashes(out)), baseline)
 
     def test_versioned_bundle_rolls_back_both_outputs_and_allows_same_version_rebuild(self):
         version = "patrol-chassis-1.0.0"
@@ -251,22 +321,28 @@ class WorkspaceMaintenanceTests(unittest.TestCase):
         bundle_stage(stage, version)
         store.publish_bundle(self.root, stage, version)
         bundle_stage(retry, version, "c" * 40)
-        dist, firmware = self.root / "dist", self.root / "firmware"
-        baseline = hashes(dist), hashes(firmware)
+        dist, out = self.root / "dist", self.root / "OUT"
+        baseline = hashes(dist), hashes(out)
+        leaf = out / version / f"{version}-V3"
+        old_page = (leaf / "astate.bin").read_bytes()
         replace = os.replace
 
         def fail_dist_swap(src, dst):
             if Path(dst) == dist and "incoming" in str(src):
-                self.assertEqual(hashes(firmware / version / f"{version}-V3"), hashes(retry / "v3"))
+                self.assert_bundle_board(leaf, retry / "v3")
                 raise OSError("simulated dist swap failure")
             return replace(src, dst)
 
         with patch.object(store.os, "replace", side_effect=fail_dist_swap), self.assertRaises(OSError):
             store.publish_bundle(self.root, retry, version)
-        self.assertEqual((hashes(dist), hashes(firmware)), baseline)
+        self.assertEqual((hashes(dist), hashes(out)), baseline)
         store.publish_bundle(self.root, retry, version)
-        self.assertEqual(hashes(firmware / version / f"{version}-V3"), hashes(retry / "v3"))
+        self.assert_bundle_board(leaf, retry / "v3")
         self.assertEqual(hashes(dist / "v1"), hashes(retry / "v1"))
+        self.assertNotEqual((leaf / "astate.bin").read_bytes(), old_page)
+        (leaf / "astate.bin").write_bytes(old_page)
+        with self.assertRaises(ValueError):
+            store.validate_bundle(out / version, version)
 
     def test_v3_package_is_bound_to_nor_and_separate_from_formal_pair(self):
         stage = self.root / "stage"
@@ -509,6 +585,33 @@ class WorkspaceMaintenanceTests(unittest.TestCase):
         second = clean.make_plan(self.root, True, False)
         clean.execute(self.root, second)
         self.assertEqual(second["files"], [])
+
+    def test_legacy_cleanup_preserves_versioned_firmware_even_on_case_insensitive_paths(self):
+        # On Windows the old out/ workspace also contains OUT/ releases.
+        release_path = "out/patrol-chassis-1.0.2"
+        package = self.root / release_path
+        package.mkdir(parents=True)
+        (package / "patrol-chassis-1.0.2-V3.bin").write_bytes(b"keep firmware")
+        variant = package / "patrol-chassis-1.0.2-V3"
+        variant.mkdir()
+        (variant / "release.manifest.json").write_text("{}")
+        (variant / "astate.bin").write_bytes(b"keep state")
+        baseline = hashes(package)
+        disposable = self.root / "out/edit-once.py"
+        disposable.write_text("# old helper")
+        plan = clean.make_plan(self.root, True, False)
+        self.assertEqual(plan["delete"], ["out/edit-once.py"])
+        self.assertEqual([entry["path"] for entry in plan["files"]], ["out/edit-once.py"])
+        clean.execute(self.root, plan)
+        self.assertFalse(disposable.exists())
+        self.assertEqual(hashes(package), baseline)
+        # A stale pre-protection snapshot must be rejected at execution, too.
+        stale = {"delete": [release_path], "files": [
+            {"path": f"{release_path}/{name}", "sha256": digest, "archive": False}
+            for name, digest in baseline.items()]}
+        with self.assertRaises(ValueError):
+            clean.execute(self.root, stale)
+        self.assertEqual(hashes(package), baseline)
 
     def test_archive_failure_preserves_originals(self):
         (self.root / "out").mkdir()

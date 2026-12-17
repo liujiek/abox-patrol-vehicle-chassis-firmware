@@ -168,6 +168,155 @@ static void joystick(int16_t throttle, int16_t steer)
     f.data[4]=(uint8_t)throttle; f.data[5]=(uint8_t)((uint16_t)throttle>>8);
     assert(PatrolPhyRemote_OnFrame(&f,now,now));
 }
+#if PATROL_T12_FOLLOW_ENABLED
+static const PatrolFollowFix far_left = {0.0f, 5.0f, 20.0f};
+
+static void fresh_follow(void)
+{
+    ++now;
+    PatrolPhyRemote_OnFollowFix(&far_left,now,now);
+    joystick(-450,450); /* Both physical stick axes oppose the follow target. */
+    assert(state()->session_active && state()->enable_request && !state()->drive_brake);
+    assert(state()->target_rpm==2000 && state()->target_steering_mdeg==-12000);
+}
+
+static void physical_follow_cases(void)
+{
+    /* A+B together, or B first. B alone must never turn on power. */
+    for (unsigned b=1; b<=2; ++b) {
+        init();
+        if (b==2) {
+            VehiclePowerOutput_Set(0); switches(0,b);
+            PatrolPhyRemote_OnFollowFix(&far_left,now,now); joystick(450,450);
+            assert(!VehiclePowerOutput_IsOn() && !state()->session_active && !state()->enable_request);
+        }
+        ++now; switches(2,b); healthy(); fresh_follow();
+        ++now; switches(2,b);
+        assert(state()->target_rpm==2000); /* Cyclic B is a level, not a toggle. */
+        ++now; switches(0,b);
+        PatrolPhyRemote_OnFollowFix(&far_left,now,now); joystick(450,450);
+        assert(!state()->enable_request && !state()->session_active && !state()->target_rpm);
+        assert(state()->auto_center_inhibited && VehiclePowerOutput_IsOn());
+    }
+
+    /* Discard pre-switch fixes and require a fresh two-axis neutral after B goes low. */
+    init(); switches(2,0); joystick(225,180);
+    assert(state()->target_rpm==1000 && state()->target_steering_mdeg==10000);
+    ++now; switches(2,2);
+    assert(!state()->target_rpm && !state()->requested_rpm);
+    PatrolPhyRemote_OnFollowFix(&far_left,now-1,now); joystick(450,450);
+    assert(!state()->target_rpm);
+    fresh_follow();
+    ++now; switches(2,0);
+    assert(!state()->target_rpm && !state()->requested_rpm);
+    PatrolCanFrame neutral={PATROL_PHY_REMOTE_JOYSTICK_ID,8,{0}};
+    assert(PatrolPhyRemote_OnFrame(&neutral,now-1,now));
+    ++now; joystick(11,0); assert(!state()->target_rpm);
+    ++now; joystick(0,-11);
+    ++now; joystick(225,180); assert(!state()->target_rpm && !state()->target_steering_mdeg);
+    ++now; joystick(10,-10); assert(!state()->target_rpm);
+    ++now; joystick(225,180);
+    assert(state()->target_rpm==1000 && state()->target_steering_mdeg==10000);
+
+    /* A forward follow request cannot bypass the previous manual reverse direction. */
+    init(); switches(2,0); joystick(-225,0);
+    ++now; switches(2,1);
+    const PatrolFollowFix right={0.0f,3.0f,-10.0f};
+    ++now; PatrolPhyRemote_OnFollowFix(&right,now,now); joystick(0,0);
+    assert(state()->reversal_pending && !state()->target_rpm && state()->requested_rpm==1000);
+    for (unsigned i=1; i<=3; ++i) {
+        now+=10; healthy(); RemoteService_SafetyTick(now);
+        assert(state()->target_rpm==(i==3 ? 1000 : 0));
+    }
+    assert(state()->target_steering_mdeg==6000);
+
+    /* A lost or explicitly invalidated fix holds zero, even with a deflected stick. */
+    init(); switches(2,1);
+    now+=10; PatrolPhyRemote_OnFollowFix(NULL,now,now);
+    ++now; PatrolPhyRemote_OnFollowFix(&far_left,now-5,now); joystick(450,450);
+    assert(!state()->target_rpm); /* Queued before the first invalidation. */
+    fresh_follow();
+    uint32_t fix_ms=now;
+    now+=99; PatrolPhyRemote_Tick(now,1); assert(state()->target_rpm==2000);
+    ++now; PatrolPhyRemote_Tick(now,1);
+    assert(state()->enable_request && !state()->target_rpm && !state()->requested_rpm);
+    PatrolPhyRemote_OnFollowFix(&far_left,fix_ms,now); joystick(450,450);
+    assert(!state()->target_rpm);
+    fresh_follow(); fix_ms=now;
+    ++now; PatrolPhyRemote_OnFollowFix(NULL,now,now);
+    assert(!state()->target_rpm && !state()->requested_rpm);
+    ++now; PatrolPhyRemote_OnFollowFix(&far_left,fix_ms,now); joystick(450,450);
+    assert(!state()->target_rpm);
+    fresh_follow();
+
+    /* A fix received across a gap must start a new distance/steering decision. */
+    init(); switches(2,1); fresh_follow();
+    const PatrolFollowFix near={0,2.1f,9};
+    now+=100; PatrolPhyRemote_OnFollowFix(&near,now,now); joystick(225,180);
+    assert(!state()->target_rpm && !state()->target_steering_mdeg);
+    fresh_follow();
+    const uint32_t unchanged=state()->lease_deadline_ms;
+    ++now; switches(2,0);
+    ++now; switches(2,2);
+    assert(!state()->target_rpm && state()->lease_deadline_ms==unchanged);
+    ++now; PatrolPhyRemote_OnFollowFix(&near,now,now); joystick(225,180);
+    assert(!state()->target_rpm && !state()->target_steering_mdeg);
+
+    /* Collision and the physical neutral gate still apply while B is high. */
+    init(); switches(2,1); fresh_follow();
+    RemoteService_CollisionInputs(CHASSIS_COLLISION_FRONT,1,now);
+    RemoteService_CollisionBrakeProcessed(1);
+    for (unsigned n=0; n<55; ++n) {
+        now+=40; healthy(); switches(2,1);
+        PatrolPhyRemote_OnFollowFix(&far_left,now,now);
+        joystick(225,180); RemoteService_SafetyTick(now); PatrolPhyRemote_Tick(now,1);
+        assert(ChassisControl_CollisionBlocked(state()) && !state()->target_rpm);
+    }
+    for (unsigned n=0; n<27; ++n) {
+        now+=40; healthy(); switches(2,1); joystick(0,0);
+        RemoteService_SafetyTick(now); PatrolPhyRemote_Tick(now,1);
+        assert(!state()->target_rpm);
+    }
+    assert(!ChassisControl_CollisionBlocked(state()));
+    ++now; PatrolPhyRemote_OnFollowFix(&far_left,now,now); joystick(0,0);
+    assert(!state()->target_rpm); /* Front still pressed. */
+    RemoteService_CollisionInputs(0,1,now);
+
+    /* Fresh fixes cannot substitute for either T12 stream or extend the lease. */
+    enum { LOST_STICK, LOST_SWITCH, SWITCH_BEFORE_TICK };
+    for (int loss=LOST_STICK; loss<=SWITCH_BEFORE_TICK; ++loss) {
+        const int missing_stick=loss==LOST_STICK;
+        init(); switches(2,2);
+        uint32_t switch_deadline=now+300U;
+        fresh_follow();
+        uint32_t deadline=state()->lease_deadline_ms;
+        for (unsigned n=0; n<5; ++n) {
+            now+=50; healthy();
+            if (missing_stick) switches(2,2);
+            PatrolPhyRemote_OnFollowFix(&far_left,now,now);
+            if (!missing_stick) joystick(0,0);
+            PatrolPhyRemote_Tick(now,1);
+            assert(state()->target_rpm==2000);
+            assert(state()->lease_deadline_ms==(missing_stick ? deadline : now+300U));
+        }
+        now=missing_stick ? deadline : switch_deadline;
+        healthy();
+        if (loss==SWITCH_BEFORE_TICK) switches(2,2); /* A late ON cannot hide the expired stream. */
+        else PatrolPhyRemote_Tick(now,1);
+        assert(!state()->enable_request && !state()->session_active && !state()->target_rpm);
+        ++now; switches(2,2); PatrolPhyRemote_OnFollowFix(&far_left,now,now); joystick(0,0);
+        assert(!state()->session_active && !state()->enable_request);
+    }
+
+    init(); switches(2,2); fresh_follow(); RemoteService_ExecutionFault();
+    ++now; switches(2,2); PatrolPhyRemote_OnFollowFix(&far_left,now,now); joystick(450,450);
+    assert(state()->fault_latched && !state()->enable_request && !state()->target_rpm);
+    init(); assert(RemoteService_ApplyLocal("acquire","other-owner",1,300,200,8000,now));
+    switches(2,2); PatrolPhyRemote_OnFollowFix(&far_left,now,now); joystick(450,450);
+    assert(!strcmp(state()->session_id,"other-owner") && state()->target_rpm==200);
+    puts("PASS T12 A+B follow, neutral handover, fix expiry, radio loss and interlocks");
+}
+#else
 static void physical_b_ignored_cases(void)
 {
     /* Every protocol B value and repeated frames leave both targets intact. */
@@ -230,6 +379,7 @@ static void physical_b_ignored_cases(void)
     RemoteService_SafetyTick(now); switches(1,0); joystick(450,180);
     assert(!state()->enable_request && state()->target_rpm==0);
 }
+#endif
 static void handset_stop_cases(void)
 {
     /* A is a motion permission. OFF must not change the supply at any delay. */
@@ -562,7 +712,11 @@ int main(void)
         assert(!strcmp(state()->session_id,"phy-remote"));
     }
     drive_speed_cases();
+#if PATROL_T12_FOLLOW_ENABLED
+    physical_follow_cases();
+#else
     physical_b_ignored_cases();
+#endif
     handset_stop_cases();
     handset_other_owner_cases();
     fault_power_cases();

@@ -58,6 +58,75 @@ static void stop_remote(uint32_t now_ms)
     release_required = 1U;
 }
 
+#if PATROL_T12_FOLLOW_ENABLED
+typedef enum { T12_MANUAL, T12_FOLLOW, T12_WAIT_NEUTRAL } T12Mode;
+static struct {
+    T12Mode mode;
+    PatrolFollowState state;
+    PatrolFollowTarget target;
+    uint32_t updated_ms;
+    uint8_t valid;
+} follow;
+
+/* 切换来源或丢失定位时丢弃旧目标、待换向和滞回状态。保持当前车轮角度，
+ * 避免零转角指令导致主动回中。只沿用原租约剩余时间，B 和定位都不能续命。 */
+static void hold_mode(T12Mode mode, uint32_t now_ms)
+{
+    const ChassisControl* c = RemoteService_State();
+    memset(&follow, 0, sizeof(follow));
+    follow.mode = mode;
+    follow.updated_ms = now_ms;
+    int32_t angle = c->feedback.steering_actual_mdeg;
+    if (angle > CHASSIS_MAX_STEERING_MDEG) angle = CHASSIS_MAX_STEERING_MDEG;
+    if (angle < -CHASSIS_MAX_STEERING_MDEG) angle = -CHASSIS_MAX_STEERING_MDEG;
+    follow.target.steering_mdeg = angle;
+    if (!lease_valid(c, now_ms) ||
+        !RemoteService_ApplyLocal("renew", PATROL_PHY_REMOTE_SESSION, ++control_seq,
+                                  c->lease_deadline_ms - now_ms, 0, angle, now_ms))
+        stop_remote(now_ms);
+}
+
+static void invalidate_fix(uint32_t now_ms)
+{
+    if (follow.valid) hold_mode(T12_FOLLOW, now_ms);
+    else follow.updated_ms = now_ms; /* 首个有效样本也不能早于失效事件。 */
+}
+
+static void check_follow_input(const ChassisControl* c, uint32_t now_ms)
+{
+    if (follow.mode == T12_FOLLOW && (ChassisControl_CollisionBlocked(c) ||
+        (follow.valid && (uint32_t)(now_ms - follow.updated_ms) >= PATROL_T12_FOLLOW_FIX_TIMEOUT_MS)))
+        invalidate_fix(now_ms);
+}
+
+/* 有效定位只更新待选目标，仍由 0x10B 实体遥控心跳提交。旧样本不跨模式或会话。 */
+void PatrolPhyRemote_OnFollowFix(const PatrolFollowFix* fix, uint32_t received_ms, uint32_t now_ms)
+{
+    const ChassisControl* c = RemoteService_State();
+    if (!armed || follow.mode != T12_FOLLOW || !lease_valid(c, now_ms)) return;
+    if (!fix || ChassisControl_CollisionBlocked(c)) {
+        invalidate_fix(now_ms);
+        return;
+    }
+    if ((int32_t)(received_ms - follow.updated_ms) <= 0 ||
+        (uint32_t)(now_ms - received_ms) >= PATROL_T12_FOLLOW_FIX_TIMEOUT_MS) {
+        check_follow_input(c, now_ms);
+        return;
+    }
+    /* 若新定位先于超时检查到达，不能继承失效前的行走与转向滞回。 */
+    if (follow.valid && now_ms - follow.updated_ms >= PATROL_T12_FOLLOW_FIX_TIMEOUT_MS) {
+        invalidate_fix(now_ms);
+        if (!armed) return;
+    }
+    if (!PatrolFollow_Update(&follow.state, fix, PATROL_T12_FOLLOW_MAX_RPM, &follow.target)) {
+        hold_mode(T12_FOLLOW, now_ms);
+        return;
+    }
+    follow.updated_ms = received_ms;
+    follow.valid = 1U;
+}
+#endif
+
 // 将 T12 有符号摇杆量换算为转向目标。按满量程 450 映射到正负 25000 mdeg，并钳位异常超幅输入。
 static int32_t map_steering(int16_t raw)
 {
@@ -91,7 +160,7 @@ void PatrolPhyRemote_Init(void)
     last_switch_ms = 0U;
 }
 
-// A 关闭撤销运动并禁止回中，保留动力输出。B 字节不执行动作。
+// A 独占本遥控器的使能申请。B 只在已获授权的 T12 会话内切换目标。
 uint8_t PatrolPhyRemote_OnFrame(const PatrolCanFrame* frame, uint32_t received_ms, uint32_t now_ms)
 {
     if (frame == 0) return 0U;
@@ -104,6 +173,12 @@ uint8_t PatrolPhyRemote_OnFrame(const PatrolCanFrame* frame, uint32_t received_m
         return 1U;
 
     if (frame->id == PATROL_PHY_REMOTE_SWITCH_ID) {
+#if PATROL_T12_FOLLOW_ENABLED
+        /* 即使开关帧先于下一次安全周期到达，也不能用它掩盖已发生的断流。 */
+        if (armed && switch_seen && owns(RemoteService_State()) &&
+            now_ms - last_switch_ms >= PATROL_PHY_REMOTE_LEASE_MS)
+            stop_remote(now_ms);
+#endif
         switch_seen = 1U;
         last_switch_ms = received_ms;
     }
@@ -135,7 +210,17 @@ uint8_t PatrolPhyRemote_OnFrame(const PatrolCanFrame* frame, uint32_t received_m
             RemoteService_ApplyLocal("acquire", PATROL_PHY_REMOTE_SESSION,
                                      ++control_seq, PATROL_PHY_REMOTE_LEASE_MS, 0, 0, now_ms)) {
             armed = 1U;
+#if PATROL_T12_FOLLOW_ENABLED
+            memset(&follow, 0, sizeof(follow));
+#endif
         }
+#if PATROL_T12_FOLLOW_ENABLED
+        if (armed) {
+            const uint8_t want_follow = frame->data[3] != 0U;
+            if (want_follow != (follow.mode == T12_FOLLOW))
+                hold_mode(want_follow ? T12_FOLLOW : T12_WAIT_NEUTRAL, now_ms);
+        }
+#endif
         return 1U;
     }
 
@@ -151,10 +236,21 @@ uint8_t PatrolPhyRemote_OnFrame(const PatrolCanFrame* frame, uint32_t received_m
                 stop_remote(now_ms);
                 return 1U;
             }
+            int16_t rpm = map_rpm(raw_throttle);
+            int32_t angle = map_steering(raw_steer);
+#if PATROL_T12_FOLLOW_ENABLED
+            check_follow_input(c, now_ms);
+            if (!armed) return 1U;
+            if (follow.mode != T12_MANUAL) {
+                if (follow.mode == T12_WAIT_NEUTRAL && (int32_t)(received_ms - follow.updated_ms) > 0 &&
+                    rpm == 0 && angle == 0)
+                    follow.mode = T12_MANUAL;
+                rpm = follow.target.drive_rpm;
+                angle = follow.target.steering_mdeg;
+            }
+#endif
             if (!RemoteService_ApplyLocal("renew", PATROL_PHY_REMOTE_SESSION,
-                                          ++control_seq, PATROL_PHY_REMOTE_LEASE_MS,
-                                          map_rpm(raw_throttle), map_steering(raw_steer),
-                                          now_ms)) {
+                                          ++control_seq, PATROL_PHY_REMOTE_LEASE_MS, rpm, angle, now_ms)) {
                 stop_remote(now_ms);
             }
         }
@@ -171,6 +267,10 @@ void PatrolPhyRemote_Tick(uint32_t now_ms, uint8_t transport_healthy)
     if (handset_blocked(c) || !armed) return;
     if (!transport_healthy || !lease_valid(c, now_ms)) {
         stop_remote(now_ms);
+        return;
     }
+#if PATROL_T12_FOLLOW_ENABLED
+    check_follow_input(c, now_ms);
+#endif
 }
 /* <<<<< PHY-REMOTE: END <<<<< */

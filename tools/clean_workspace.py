@@ -19,6 +19,7 @@ MIGRATIONS = {
     "out/bench-patrol-chassis-0.2.14": "out/candidates/bench-drive",
 }
 KEEP_OUT = {"candidates", "debug", "logs"}
+FLASH_PACKAGE = re.compile(r"patrol-chassis-\d+\.\d+\.\d+(?:-v[123])?", re.IGNORECASE)
 RECORD_TYPES = {".json", ".jsonl", ".csv", ".md", ".png"}
 PATH_RE = re.compile(r"out[/\\]+[^\s\"'`<>|,;\]\)]+")
 
@@ -127,7 +128,7 @@ def make_plan(root: Path, legacy: bool, build: bool, temp_version_only: bool = F
     legacy_paths = []
     out = checked_path(root, root / "out")
     if legacy and out.exists():
-        legacy_paths = [p for p in out.iterdir() if p.name not in KEEP_OUT]
+        legacy_paths = [p for p in out.iterdir() if p.name not in KEEP_OUT and not FLASH_PACKAGE.fullmatch(p.name)]
         paths.extend(legacy_paths)
     all_files = []
     for path in paths:
@@ -189,7 +190,8 @@ def execute(root: Path, plan: dict) -> None:
     for rel in plan["delete"]:
         parts = Path(rel).parts
         allowed = rel in {"tmp", "out/logs", "tools/__pycache__", "tests/__pycache__", "app/build", "build", "temp-version"}
-        legacy = len(parts) == 2 and parts[0] == "out" and parts[1] not in KEEP_OUT
+        legacy = (len(parts) == 2 and parts[0] == "out" and parts[1] not in KEEP_OUT
+                  and not FLASH_PACKAGE.fullmatch(parts[1]))
         if not (allowed or legacy):
             raise ValueError(f"Protected cleanup path: {rel}")
         checked_tree(root, root / rel)

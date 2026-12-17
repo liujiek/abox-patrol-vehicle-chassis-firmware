@@ -5,10 +5,26 @@
 
 #include "patrol_canopen.h"
 
+/* B 的开关编码未实车确认。只在 V3 跟随主机测试中显式开启。 */
+#ifndef PATROL_T12_FOLLOW_ENABLED
+#define PATROL_T12_FOLLOW_ENABLED 0
+#endif
+#if PATROL_T12_FOLLOW_ENABLED
+#ifndef ABOX_BOARD_V3
+#error "T12 following is only supported on the V3 board"
+#endif
+#include "patrol_follow.h"
+#define PATROL_T12_FOLLOW_FIX_TIMEOUT_MS 100U
+#define PATROL_T12_FOLLOW_MAX_RPM        2000
+/* 调用方持有控制临界区，仅提交配对的定位结果。NULL 表示定位失效。
+ * received_ms 是采集时间。定位不得自行开电、取得会话或延长 T12 租约。 */
+void PatrolPhyRemote_OnFollowFix(const PatrolFollowFix* fix, uint32_t received_ms, uint32_t now_ms);
+#endif
+
 /* Physical T12 handset receiver on CAN2 (A8/A9). The steering/drive
  * controllers stay on CAN1 (A6/A7). The receiver publishes two standard
  * data frames:
- *   0x10A switch frame   : byte2 = A enable, byte3 = B (reserved)
+ *   0x10A switch frame   : byte2 = A enable, byte3 = B (optional follow mode)
  *   0x10B joystick frame : byte0-1 = steering int16, byte4-5 = throttle int16
  * A rising edge may request power before acquiring a safe motion session.
  * A falling edge revokes control, stops both axes and inhibits auto-centering.
@@ -24,7 +40,7 @@ void PatrolPhyRemote_Init(void);
 
 /* Returns 1 when the frame is a physical-remote frame and was consumed by this
  * module. Called under the product control critical section on the CAN2 path. */
-// A 关闭撤销运动并禁止回中，保留动力输出。B 字节不执行动作。
+// A 关闭撤销运动并禁止回中，保留动力输出。启用跟随时 B 仅选择会话内的目标来源。
 uint8_t PatrolPhyRemote_OnFrame(const PatrolCanFrame* frame, uint32_t received_ms, uint32_t now_ms);
 
 /* Caller holds the product control critical section. transport_healthy is the
