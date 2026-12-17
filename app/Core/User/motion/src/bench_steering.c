@@ -662,6 +662,11 @@ uint8_t BenchSteering_OnFrame(BenchSteering *b, const PatrolCanFrame *f, uint32_
     return 1;
 }
 
+uint8_t BenchSteering_ShutdownReady(const BenchSteering *b)
+{
+    return b->phase == BENCH_STOPPING && b->step == STEER_STEP_STOP && !b->pending;
+}
+
 // 查询转向停止过程是否已取得撤使能确认。用于运行层区分等待驱动器确认与最后完成步骤，避免提前释放执行器归属。
 uint8_t BenchSteering_StopFinishReady(const BenchSteering *b)
 {

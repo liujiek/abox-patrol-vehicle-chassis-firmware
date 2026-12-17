@@ -155,6 +155,11 @@ void BenchDrive_Stop(BenchDrive *b, uint32_t now, uint8_t emergency)
     b->confirmations = 0;
     b->reversing = 0;
 }
+uint8_t BenchDrive_StopZeroReady(const BenchDrive *b)
+{
+    return b->phase == BENCH_STOPPING && !b->pending &&
+        (b->step == DRIVE_STEP_STOP_LEFT || b->step == DRIVE_STEP_STOP_RIGHT);
+}
 // 将 CAN 请求发送失败转换为行走执行故障。不盲目重发可能已部分执行的运动命令，交由运行层处理停机与供电请求。
 void BenchDrive_TxFailed(BenchDrive *b)
 {

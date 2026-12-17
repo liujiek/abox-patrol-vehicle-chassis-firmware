@@ -19,7 +19,9 @@ uint8_t VehiclePowerOutput_IsAvailable(void) { return 1U; }
 typedef struct { PatrolCanFrame frame; uint32_t at; } Sent;
 static Sent frames[3000];
 static unsigned count, handled, triggers, dropped;
-static int32_t target, profile, wheel[2], trigger_targets[20], measured_position;
+static int32_t target, profile, max_speed, wheel[2], trigger_targets[20], measured_position;
+enum { LIMIT_COUNTS = 82679 }; /* 30.5 degrees at 2710.8 counts per degree. */
+static uint8_t prepare_reads[2];
 static const int32_t* measured_rpm;
 static uint32_t encoder_count, steering_disable_at;
 static uint16_t control_word[2], drop_index;
@@ -73,9 +75,24 @@ static void respond(void)
                 width = 2U;
                 if (node == 1U && steering_disable_at && mock_now >= steering_disable_at &&
                     control_word[0] == 6U) enabled[0] = 0U;
-                value = node == 1U ? (enabled[0] ? 0x2237 : 0x2231) : (enabled[1] ? 0x37 : 0x11);
+                const uint16_t word = control_word[node-1U];
+                value = node == 1U ? (enabled[0] ? 0x2237 : word == 7U ? 0x2233 : 0x2231) :
+                    (enabled[1] ? 0x37 : word == 7U ? 0x13 : 0x1011);
+                /* Only executor-owned uploads count toward the three handshake checks. */
+                if (node == 1U ? g_motion.bench.phase == BENCH_PREPARING && g_motion.bench.pending :
+                                 g_motion.drive.phase == BENCH_PREPARING && g_motion.drive.pending) {
+                    static const uint16_t sequence[] = {6U, 7U, 15U};
+                    uint8_t* step = &prepare_reads[node-1U];
+                    assert(*step < 3U && word == sequence[*step]);
+                    ++*step;
+                }
                 if (node == 1U && (ack || stuck_ack)) value |= 0x1000;
             } else if (index == 0x6061U) { width = 1U; value = wrong_mode ? 0 : node == 1U ? 1 : 3; }
+            else if (index == 0x201AU) value = -LIMIT_COUNTS;
+            else if (index == 0x2019U) value = LIMIT_COUNTS;
+            else if (index == 0x1800U && f.data[3] == 1U) value = 0x181;
+            else if (index == 0x1A00U && f.data[3] == 1U) value = 0x60410010;
+            else if (index == 0x6080U) value = max_speed;
             else if (index == 0x6040U) { width = 2U; value = control_word[node-1U]; }
             else if (index == 0x607AU) value = target + (bad_readback && g_motion.bench.verify ? 1 : 0);
             else if (index == 0x6081U) value = profile;
@@ -96,13 +113,16 @@ static void respond(void)
             if (index == 0x6040U) {
                 control_word[node-1U] = (uint16_t)value;
                 if (value == 6 && (node != 1U || !steering_disable_at)) enabled[node-1U] = 0U;
+                if (value == 15) enabled[node-1U] = 1U;
                 if (node == 1U && value == 0x3F) {
                     assert(!ack && triggers < sizeof(trigger_targets)/sizeof(trigger_targets[0]));
                     trigger_targets[triggers++] = target;
                     ack = 1U;
                 }
                 if (node == 1U && value == 0x2F) ack = 0U;
-            } else if (index == 0x607AU) target = value;
+            } else if (index == 0x6060U) assert(value == (node == 1U ? 1 : 3));
+            else if (index == 0x6080U) max_speed = value;
+            else if (index == 0x607AU) target = value;
             else if (index == 0x6081U) profile = value;
             else if (index == 0x60FFU) wheel[0] = value;
             else if (index == 0x68FFU) wheel[1] = value;
@@ -121,6 +141,7 @@ static void fixture(void)
     memset(&g_motion, 0, sizeof(g_motion));
     memset(&mock_config, 0, sizeof(mock_config));
     count = handled = triggers = dropped = 0U;
+    max_speed = prepare_reads[0] = prepare_reads[1] = 0U;
     drop_node = omit_write = lose_verify_read = stuck_ack = ack = bad_readback = 0U;
     filter_value = wrong_mode = bad_width = 0U; drop_value = 0;
     drop_diagnostic_read = dropped_read = 0U;
@@ -146,7 +167,9 @@ static void fixture(void)
     d->left_actual_rpm = 300; d->right_actual_rpm = -300;
     g_motion.coordinate.valid = 1U;
     assert(BenchSteering_Start(&g_motion.bench, 0, 0, 0, 30000U, mock_now));
-    g_motion.bench.minimum = -82680; g_motion.bench.maximum = 82680;
+    g_motion.bench.limits_aligned = 1U;
+    g_motion.bench.cached_minimum = g_motion.bench.minimum = -LIMIT_COUNTS;
+    g_motion.bench.cached_maximum = g_motion.bench.maximum = LIMIT_COUNTS;
     g_motion.bench.phase = BENCH_ACTIVE; g_motion.bench.step = 16U; g_motion.bench.applied = 0;
     g_motion.bench.applied_profile_rpm = 180U;
     g_motion.drive.phase = BENCH_ACTIVE; g_motion.drive.step = 12U;
@@ -191,22 +214,34 @@ static unsigned writes(uint8_t node, uint16_t index, int32_t value)
 }
 
 // 使用真实 T12 接收路径，持续发送摇杆帧以检查关 A 后和停车中再次开 A 时都不恢复目标。
-static void handset(uint8_t a)
+static void handset(uint8_t a, uint8_t steering, uint8_t throttle)
 {
     PatrolCanFrame toggle = {PATROL_PHY_REMOTE_SWITCH_ID, 8, {0}};
-    PatrolCanFrame stick = {PATROL_PHY_REMOTE_JOYSTICK_ID, 8, {90, 0, 0, 0, 68, 0}};
+    PatrolCanFrame stick = {PATROL_PHY_REMOTE_JOYSTICK_ID, 8, {steering, 0, 0, 0, throttle, 0}};
     toggle.data[2] = a;
     assert(PatrolPhyRemote_OnFrame(&toggle, mock_now, mock_now));
     assert(PatrolPhyRemote_OnFrame(&stick, mock_now, mock_now));
     PatrolPhyRemote_Tick(mock_now, 1U);
 }
 
+static const ChassisControl* release_handset(uint8_t steering, uint8_t throttle)
+{
+    const ChassisControl* c = RemoteService_State();
+    RemoteService_Revoke();
+    PatrolPhyRemote_Init();
+    handset(2U, steering, throttle);
+    assert(c->session_active && c->enable_request);
+    assert((!steering || c->target_steering_mdeg) && (!throttle || c->target_rpm));
+    handset(0U, steering, throttle);
+    assert(c->stop_reason == CHASSIS_STOP_EXPLICIT && !c->enable_request && !c->session_active);
+    return c;
+}
+
 // 显式停车时双轴同时退出。模拟有转角、转向延迟撤使能、行走目标归零后右轮仍在滑行。
-static void test_normal_dual_stop(void)
+static void test_normal_dual_stop(uint8_t early_on)
 {
     static const int32_t coasting[2] = {20, -21}, slow[2] = {20, -20};
     fixture();
-    const ChassisControl* c = RemoteService_State();
     PatrolDiagnostics* d = &g_motion.diagnostics;
     assert(SteeringAngle_ToControllerCount(5000, 0, VEHICLE_STEERING_COUNTS_MILLI, 1,
         -82680, 82680, &measured_position));
@@ -214,24 +249,27 @@ static void test_normal_dual_stop(void)
     encoder_count = d->encoder_count = 276U;
     measured_rpm = coasting;
     steering_disable_at = 1200U;
-    g_motion.drive_turn = 1U;
-    RemoteService_Revoke();
-    PatrolPhyRemote_Init();
-    handset(2U);
-    assert(c->session_active && c->enable_request && c->target_rpm && c->target_steering_mdeg);
-    handset(0U);
-    assert(c->stop_reason == CHASSIS_STOP_EXPLICIT);
+    g_motion.drive_turn = early_on; /* Both previous owner orders must lead with the zero pair. */
+    const ChassisControl* c = release_handset(90U, 68U);
     uint8_t pairs = 0U;
     uint32_t left_ms = 0U, right_ms = 0U;
     for (uint32_t t = 1010U; t <= 8000U; t += 10U) {
         if (t == 1270U) measured_rpm = slow;
         tick(t);
-        if (t % 40U == 0U) handset(t >= 1120U && t < 2200U ? 2U : 0U);
+        if (t % 40U == 0U) handset(early_on && t >= 1120U && t < 2200U ? 2U : 0U, 90U, 68U);
         assert(mock_power && !c->fault_pending && !c->fault_latched);
         assert(!c->session_active && !c->enable_request && c->auto_center_inhibited);
         assert(!g_motion.auto_center.requested && !g_motion.auto_center.failed && !triggers);
         if (t == 1010U) {
-            assert(count == 1U && writes(1U, 0x6040U, 6) == 1U);
+            assert(count == 1U && writes(2U, 0x60FFU, 0) == 1U);
+            assert(!g_motion.drive.pending && !g_motion.drive.zero_ms && !wheel[0] && wheel[1]);
+        } else if (t == 1020U) {
+            assert(count == 2U && writes(2U, 0x68FFU, 0) == 1U);
+            assert(!g_motion.drive.pending && g_motion.drive.zero_ms == t + 1U && !wheel[1]);
+        } else if (t == 1030U) {
+            assert(count == 3U && writes(1U, 0x6040U, 6) == 1U);
+            assert(!g_motion.bench.pending && !g_motion.drive.confirmations);
+            assert(g_motion.bench.stop_ms == 1010U && g_motion.drive.started_ms == 1010U);
         } else if (t == 1190U) {
             assert(enabled[0] && g_motion.bench.phase == BENCH_STOPPING);
             assert(writes(2U, 0x60FFU, 0) == 1U && writes(2U, 0x68FFU, 0) == 1U);
@@ -253,9 +291,114 @@ static void test_normal_dual_stop(void)
     assert(g_motion.bench.phase == BENCH_IDLE && g_motion.drive.phase == BENCH_IDLE);
     assert(c->feedback.steering_actual_mdeg > 4900 && c->feedback.encoder_actual_mdeg > 4900);
     assert(PatrolRuntime_MaintenanceReady());
-    handset(2U);
-    assert(c->session_active && c->enable_request && mock_power);
-    puts("PASS T12 dual stop: three fresh pairs, power retained, no centering, fresh A required");
+    for (uint32_t t = 8010U; t <= 9200U; t += 10U) {
+        tick(t);
+        if (t % 40U == 0U) handset(2U, 0U, 0U);
+        assert(mock_power && !c->fault_pending && !c->fault_latched);
+        if (t >= 8040U) assert(c->session_active && c->enable_request);
+        assert(!c->target_rpm && !c->target_steering_mdeg && !wheel[0] && !wheel[1]);
+    }
+    assert(g_motion.bench.phase == BENCH_ACTIVE && g_motion.drive.phase == BENCH_ACTIVE);
+    assert(g_motion.bench.tpdo_check == 2U && g_motion.bench.limits_aligned);
+    for (uint8_t node = 1U; node <= 2U; ++node) {
+        assert(prepare_reads[node-1U] == 3U && enabled[node-1U]);
+        assert(writes(node, 0x6040U, 6) == 2U); /* Stop and prepare. */
+        assert(writes(node, 0x6040U, 7) == 1U && writes(node, 0x6040U, 15) == 1U);
+    }
+    assert(writes(2U, 0x60FFU, 0) == 2U && writes(2U, 0x68FFU, 0) == 2U);
+    for (uint32_t t = 9210U; t <= 9500U; t += 10U) {
+        tick(t);
+        if (t % 40U == 0U) handset(2U, 45U, 90U);
+    }
+    assert(c->target_rpm == 400 && c->target_steering_mdeg == 2500);
+    assert(wheel[0] == 400 && wheel[1] == -360); /* 5 degree feedback reduces the right wheel. */
+    assert(triggers == 2U && trigger_targets[0] == 0 && trigger_targets[1] == 6777);
+    printf("PASS T12 left zero, right zero, steering shutdown, verified re-enable, early ON=%u\n", early_on);
+}
+
+// 零速写丢应答不能启动三组停车确认。100 ms 事务超时后由故障停机接管两个节点。
+static void test_handset_zero_ack_loss(uint16_t index)
+{
+    fixture();
+    const uint32_t lost_at = index == 0x60FFU ? 1010U : 1020U;
+    drop_node = 2U;
+    drop_index = index;
+    const ChassisControl* c = release_handset(0U, 68U);
+    for (uint32_t t = 1010U; t <= 1600U; t += 10U) {
+        tick(t);
+        assert(!c->session_active && !c->enable_request && !c->target_rpm);
+        assert(!g_motion.drive.confirmations && !g_motion.drive.zero_ms);
+        if (t >= lost_at && t < lost_at + 100U) {
+            assert(dropped == 1U && g_motion.drive.pending && !g_motion.drive.verify);
+            assert(writes(2U, index, 0) == 1U && !writes(2U, 0x6040U, 6));
+            assert(!c->fault_pending && !c->fault_latched);
+        } else if (t == lost_at + 100U) {
+            MotionFaultRecord fault;
+            assert(c->fault_pending && PatrolRuntime_GetFault(&fault));
+            assert(fault.at_ms == t && fault.drive_fault == 4U);
+            assert(writes(1U, 0x6040U, 6) && writes(2U, 0x6040U, 6));
+        }
+    }
+    assert(c->fault_latched && c->stop_reason == CHASSIS_STOP_EXECUTION_FAULT);
+    assert(!mock_power && !enabled[0] && !enabled[1] && !wheel[0] && !wheel[1]);
+    printf("PASS T12 zero ACK loss 0x%04X: no stop confirmation, both axes fault stopped\n", index);
+}
+
+// 右轮始终未达到低速阈值。转向可以先完成，行走的 6 秒期限不得从右零速 ACK 重新起算。
+static void test_handset_coasting_timeout(void)
+{
+    static const int32_t coasting[] = {20, -21};
+    fixture();
+    measured_rpm = coasting;
+    const uint32_t stop_at = mock_now + 10U;
+    const ChassisControl* c = release_handset(0U, 68U);
+    for (uint32_t t = stop_at; t < stop_at + 6000U; t += 10U) {
+        tick(t);
+        assert(!c->fault_pending && !c->fault_latched && !g_motion.drive.confirmations);
+        assert(g_motion.drive.phase == BENCH_STOPPING && enabled[1]);
+    }
+    assert(g_motion.bench.phase == BENCH_IDLE && !enabled[0] && !writes(2U, 0x6040U, 6));
+    tick(stop_at + 6000U);
+    MotionFaultRecord fault;
+    assert(c->fault_pending && PatrolRuntime_GetFault(&fault));
+    assert(fault.at_ms == stop_at + 6000U && fault.drive_fault == 6U);
+    assert(fault.left_rpm == 20 && fault.right_rpm == -21);
+    for (uint32_t t = stop_at + 6010U; t <= stop_at + 6200U; t += 10U) tick(t);
+    assert(c->fault_latched && !mock_power && !enabled[1]);
+    puts("PASS T12 coasting: steering disabled, drive faults at 6000 ms from stop");
+}
+
+// 模拟转向在停车 500 ms 时仍为 0x2237，之后才确认撤使能。660 ms 是模拟值，
+// 现场只保留了故障停机的读请求时间，不能据此确定驱动器实际退出使能的时刻。
+static void test_handset_disable_timeout(void)
+{
+    fixture();
+    const uint32_t stop_at = mock_now + 10U;
+    steering_disable_at = stop_at + 660U;
+    const ChassisControl* c = release_handset(0U, 0U);
+    for (uint32_t t = 1010U; t <= 8000U; t += 10U) {
+        tick(t);
+        if (t % 40U == 0U) handset(0U, 0U, 0U);
+        if (t < stop_at + 500U) assert(!c->fault_pending && !c->fault_latched);
+        if (t == stop_at + 500U) {
+            MotionFaultRecord fault;
+            assert(c->fault_pending && PatrolRuntime_GetFault(&fault));
+            assert(fault.at_ms == t && fault.reason == CHASSIS_STOP_EXPLICIT && !fault.gates);
+            assert(fault.bench_step == 22U && fault.bench_fault == 3U);
+            assert(fault.steer_sw == 0x2237U && enabled[0]);
+            assert(fault.drive_phase == BENCH_IDLE && !fault.drive_fault && fault.drive_sw == 0x1011U);
+            assert(!fault.left_rpm && !fault.right_rpm && g_motion.drive.confirmations == 3U);
+        }
+    }
+    assert(c->fault_latched && c->stop_reason == CHASSIS_STOP_EXECUTION_FAULT);
+    assert(!mock_power && !enabled[0] && !enabled[1]);
+    for (uint32_t t = 8010U; t <= 8800U; t += 10U) {
+        tick(t);
+        if (t % 40U == 0U) handset(2U, 90U, 68U);
+        assert(c->fault_latched && !c->enable_request && !c->session_active && !mock_power);
+    }
+    assert(!writes(1U, 0x6040U, 15) && !writes(2U, 0x6040U, 15));
+    puts("PASS T12 timeout: late disable confirmation and fresh A cannot clear the fault");
 }
 
 // 已执行的目标/触发/清触发丢 ACK 后，通过状态、模式、目标和控制字核验恢复；原始触发最多一次。
@@ -554,7 +697,12 @@ int main(void)
 {
     _Static_assert(sizeof(BenchSteering)==92U && sizeof(BenchDrive)==52U,
         "frozen drive pair must fit existing RAM and fault-mailbox boundary");
-    test_normal_dual_stop();
+    test_normal_dual_stop(0U);
+    test_normal_dual_stop(1U);
+    test_handset_zero_ack_loss(0x60FFU);
+    test_handset_zero_ack_loss(0x68FFU);
+    test_handset_coasting_timeout();
+    test_handset_disable_timeout();
     test_single_diagnostic_loss();
     test_steering_lost_ack(0x607AU,0);
     test_steering_lost_ack(0x6040U,0x3F);

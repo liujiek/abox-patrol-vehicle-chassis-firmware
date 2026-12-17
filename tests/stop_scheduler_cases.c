@@ -67,10 +67,10 @@ static void test_dual_stop(uint8_t diagnostics_due)
     g_motion.drive.phase = BENCH_ACTIVE;
     g_motion.drive.applied = g_motion.drive.applied_left = g_motion.drive.applied_right = 500;
     BenchDrive_Stop(&g_motion.drive, 1000, 0);
-    g_motion.drive_turn = 1U; /* Left over from the preceding motion command. */
+    g_motion.drive_turn = diagnostics_due; /* Either previous axis turn is possible. */
     g_motion.bench_turn = 0U;
     if (!diagnostics_due) {
-        /* Force the fallback dispatch path until the first feedback is due. */
+        /* No feedback poll is due during the initial three writes. */
         d->drive_status_ms = 990;
         for (unsigned i = 0; i < PATROL_DIAG_SDO_ENTRY_COUNT; ++i) d->sdo_due_ms[i] = 1040U;
     }
@@ -84,10 +84,15 @@ static void test_dual_stop(uint8_t diagnostics_due)
         assert(s.drive_status_fresh && s.steering_status_fresh &&
                s.drive_feedback_fresh && s.steering_feedback_fresh);
         assert(PatrolRuntime_Take(now, &f, &owner));
-        if (now == 1000) {
-            assert(owner == 1 && f.id == 0x601 && f.data[1] == 0x40 && f.data[4] == 6);
-        } else if (now == 1010 && diagnostics_due) {
-            assert(owner == 0 && f.id == 0x602 && f.data[1] == 0x41);
+        if (now == 1000 || now == 1010) {
+            assert(owner == 2 && f.id == 0x602 && f.data[1] == 0xFF &&
+                   f.data[2] == (now == 1000 ? 0x60 : 0x68));
+        } else if (now == 1020) {
+            assert(zero_writes == 2 && !g_motion.drive.confirmations);
+            assert(owner == 1 && f.id == 0x601 && f.data[0] == 0x2B &&
+                   f.data[1] == 0x40 && f.data[2] == 0x60 && f.data[4] == 6);
+        } else if (now == 1030 && diagnostics_due) {
+            assert(owner == 0 && f.id == 0x602 && f.data[0] == 0x40 && f.data[1] == 0x41);
         }
         if (!f.id) {
             assert(owner == 2 && f.data[0] == 0x80 && f.data[1] == 2 && drive_shutdown);
@@ -100,9 +105,6 @@ static void test_dual_stop(uint8_t diagnostics_due)
             if (f.data[1] == 0xFF) {
                 assert(zero_writes < 2 && f.data[2] == (zero_writes ? 0x68 : 0x60));
                 assert(f.data[0] == 0x23 && !memcmp(f.data + 4, (uint8_t[4]){0}, 4));
-                /* 10 ms ticks and 5 ms replies, with or without competing diagnostics. */
-                uint32_t slot = diagnostics_due ? 20U : 10U;
-                assert(now <= 1000U + (zero_writes ? 3U : 1U) * slot);
                 ++zero_writes;
             } else {
                 assert(zero_writes == 2 && !drive_shutdown && g_motion.drive.confirmations == 3);
@@ -118,11 +120,45 @@ static void test_dual_stop(uint8_t diagnostics_due)
     assert(g_motion.bench.phase == BENCH_FAULT && g_motion.bench.fault == 3);
 }
 
+/* The next write follows the matching ACK, even across multiple ticks. */
+static void test_delayed_zero_acks(void)
+{
+    PatrolCanFrame left, right, next;
+    uint8_t owner;
+    reset_fixture();
+    g_motion.drive.phase = BENCH_ACTIVE;
+    BenchDrive_Stop(&g_motion.drive, 1000, 0);
+    g_motion.diagnostics.drive_status_ms = 990;
+    assert(PatrolRuntime_Take(1000, &left, &owner) && owner == 2);
+    assert(left.data[1] == 0xFF && left.data[2] == 0x60);
+    assert(!take(1080, &next));
+    reply(left, 1089, 0);
+    assert(PatrolRuntime_Take(1090, &right, &owner) && owner == 2);
+    assert(right.data[1] == 0xFF && right.data[2] == 0x68);
+    reply(left, 1095, 0); /* Duplicate left ACK cannot release the right write. */
+    assert(!take(1170, &next));
+    reply(right, 1179, 0);
+    assert(PatrolRuntime_Take(1180, &next, &owner) && owner == 1);
+    assert(next.id == 0x601 && next.data[0] == 0x2B && next.data[1] == 0x40 &&
+           next.data[2] == 0x60 && next.data[4] == 6 && !g_motion.drive.confirmations);
+    reply(next, 1185, 1);
+    /* Slow ACKs consume the same 500 ms budget. They never renew feedback. */
+    assert(g_motion.bench.stop_ms == 1000U && g_motion.drive.started_ms == 1000U);
+    PatrolDiagnosticsSnapshot s;
+    PatrolDiagnostics_Snapshot(&g_motion.diagnostics, 1185, &s);
+    assert(!s.steering_feedback_fresh && !s.drive_feedback_fresh);
+    BenchSteering_Tick(&g_motion.bench, 1499, 0, 1, 0, 0);
+    assert(g_motion.bench.phase == BENCH_STOPPING);
+    BenchSteering_Tick(&g_motion.bench, 1500, 0, 1, 0, 0);
+    assert(g_motion.bench.phase == BENCH_FAULT && g_motion.bench.fault == 3);
+}
+
 int main(void)
 {
     PatrolCanFrame f;
     test_dual_stop(1);
     test_dual_stop(0);
+    test_delayed_zero_acks();
     /* Near-expiry feedback wins the next CAN slot over queued motion writes. */
     reset_fixture();
     g_motion.bench.phase = BENCH_ACTIVE;
@@ -233,12 +269,11 @@ int main(void)
     g_motion.diagnostics.stop_priority = g_motion.drive_turn = 1U;
     g_motion.bench_turn = mock_sent = 0U;
     PatrolRuntime_Tick();
-    assert(g_motion.bench.pending && g_motion.bench.index == 0x6040 && !g_motion.bench.read);
-    assert(!g_motion.drive.pending && !g_motion.diagnostics.pending_valid);
-#if PATROL_STEERING_EXECUTOR_ENABLED
-    assert(mock_sent == 1 && mock_last_frame.id == 0x601 &&
-           mock_last_frame.data[1] == 0x40 && mock_last_frame.data[4] == 6);
-#endif
+    assert(g_motion.drive.pending && g_motion.drive.index == 0x60FF && !g_motion.drive.read);
+    assert(!g_motion.bench.pending && !g_motion.diagnostics.pending_valid);
+    assert(mock_sent == 1 && mock_last_frame.id == 0x602 &&
+           mock_last_frame.data[1] == 0xFF && mock_last_frame.data[2] == 0x60 &&
+           !memcmp(mock_last_frame.data + 4, (uint8_t[4]){0}, 4));
     assert(g_motion.bench.phase == BENCH_STOPPING);
     assert(g_motion.drive.phase == BENCH_STOPPING);
     assert(!g_motion.bench.cut_power && !g_motion.drive.cut_power);

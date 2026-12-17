@@ -292,7 +292,7 @@ uint32_t PatrolRuntime_ApplyCut(uint32_t now)
     return now;
 }
 
-// 双轴停车时，转向先发 shutdown，等待撤使能期间与行走停车轮转，避免状态轮询阻塞双轮零速。
+// 双轴停车开始时由 PatrolRuntime_Take 指定发送顺序，之后两轴轮转确认停车。
 // 转向已确认撤使能时优先发收尾 NMT。返回 1 表示转向，2 表示行走，0 表示无可用请求。
 static uint8_t take_executor_turn(uint32_t now, PatrolCanFrame* request)
 {
@@ -348,10 +348,11 @@ uint8_t PatrolRuntime_Take(uint32_t now, PatrolCanFrame* request, uint8_t* owner
          */
         return have_request;
     }
-    /* Start each stop with steering shutdown, regardless of the previous turn. */
-    if (g_motion.bench.phase == BENCH_STOPPING && !g_motion.diagnostics.stop_priority) {
+    /* Reserve successive free slots for left zero, right zero, then steering
+     * shutdown. Wheel speed confirmation proceeds in parallel with steering. */
+    if (BenchSteering_ShutdownReady(&g_motion.bench)) {
         g_motion.bench_turn = 1U;
-        g_motion.drive_turn = 0U;
+        g_motion.drive_turn = BenchDrive_StopZeroReady(&g_motion.drive);
     }
     /* Alternate execution and diagnostics, never overlap pending transactions. */
     g_motion.diagnostics.stop_priority = g_motion.bench.phase == BENCH_STOPPING;
@@ -750,8 +751,6 @@ void PatrolRuntime_Tick(void)
                 g_motion.diagnostics.pending_valid = 0;
                 PatrolRuntimePort_AbortCanTx();
                 g_motion.bench_transport_stopped = 1;
-                /* The first available turn must start a new shutdown sequence. */
-                g_motion.diagnostics.stop_priority = 0U;
             }
         } else g_motion.bench_transport_stopped = 0;
     }
