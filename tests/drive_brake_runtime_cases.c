@@ -111,7 +111,7 @@ int main(void)
 
     /* An actual stop failure still cuts power and latches the common fault. */
     fixture(); ChassisControl_SetDriveBrake(&mock_control,1);
-    PatrolRuntime_Tick(); mock_can_ready=0; mock_now+=6000;
+    PatrolRuntime_Tick(); mock_can_ready=0; mock_now+=5000;
     mock_snapshot.coherent_feedback_ms=mock_now;
     PatrolRuntime_UpdateFeedback(mock_now); PatrolRuntime_Tick();
     assert(mock_control.fault_latched && !mock_power);

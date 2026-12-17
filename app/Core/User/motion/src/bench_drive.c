@@ -43,6 +43,19 @@ static void fail(BenchDrive *b, uint32_t fault)
     b->cut_power = 1;
     b->phase = BENCH_FAULT;
 }
+
+// 使能和正常停车的总期限也约束最后一帧状态应答及 NMT 收尾。换向和防撞独立计时。
+static uint8_t phase_expired(BenchDrive *b, uint32_t now)
+{
+    if (b->phase == BENCH_PREPARING && now - b->started_ms >= BENCH_PREPARE_MS)
+        fail(b, 5U);
+    else if (b->phase == BENCH_STOPPING && now - b->started_ms >= BENCH_STOP_MS)
+        fail(b, 6U);
+    else
+        return 0U;
+    return 1U;
+}
+
 // 将带符号 rpm 转换为正转、反转或静止标志。返回值为 1、-1、0；右轮安装符号变换在报文构造阶段处理。
 static int8_t direction(int16_t rpm)
 {
@@ -207,21 +220,12 @@ void BenchDrive_Tick(BenchDrive *b, uint32_t now, uint8_t requested, uint8_t saf
         }
         return;
     }
+    if (phase_expired(b, now)) return;
     if (b->pending && motion_write(b) && now - b->sent_ms >= BENCH_WRITE_ACK_WAIT_MS)
         begin_verify(b, now);
-    else if (b->pending && now - b->sent_ms >= 100U)
+    else if (b->pending && now - b->sent_ms >= BENCH_SDO_TIMEOUT_MS)
     {
         fail(b, 4);
-        return;
-    }
-    if (b->phase == BENCH_PREPARING && now - b->started_ms >= 5000U)
-    {
-        fail(b, 5);
-        return;
-    }
-    if (b->phase == BENCH_STOPPING && now - b->started_ms >= 6000U)
-    {
-        fail(b, 6);
         return;
     }
     if (b->phase != BENCH_STOPPING)
@@ -300,6 +304,7 @@ uint8_t BenchDrive_Take(BenchDrive *b, uint32_t now, PatrolCanFrame *f)
         b->verify == VERIFY_DRAIN || b->step == DRIVE_STEP_ACTIVE ||
         b->step == DRIVE_STEP_WAIT_ZERO)
         return 0;
+    if (phase_expired(b, now)) return 0U;
     if (b->verify) {
         if (now - b->zero_ms >= BENCH_WRITE_VERIFY_MS) { fail(b, 11U); return 0U; }
         b->index = b->verify == VERIFY_STATUS ? 0x6041U : b->verify == VERIFY_MODE ? 0x6061U :
@@ -452,7 +457,8 @@ uint8_t BenchDrive_OnFrame(BenchDrive *b, const PatrolCanFrame *f, uint32_t now)
         begin_verify(b, now);
         return 1U;
     }
-    if (now - b->sent_ms >= 100U)
+    if (phase_expired(b, now)) return 1U;
+    if (now - b->sent_ms >= BENCH_SDO_TIMEOUT_MS)
     {
         fail(b, 4);
         return 1;

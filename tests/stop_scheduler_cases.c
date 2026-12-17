@@ -61,7 +61,8 @@ static void reply(PatrolCanFrame f, uint32_t now, uint8_t never_disable)
 static void test_dual_stop(uint8_t diagnostics_due)
 {
     PatrolCanFrame f, other;
-    uint8_t owner, zero_writes = 0, drive_shutdown = 0, steering_reads = 0;
+    uint8_t owner, zero_writes = 0, drive_shutdown = 0;
+    unsigned steering_reads = 0;
     PatrolDiagnostics* d = &g_motion.diagnostics;
     reset_fixture();
     g_motion.drive.phase = BENCH_ACTIVE;
@@ -74,7 +75,8 @@ static void test_dual_stop(uint8_t diagnostics_due)
         d->drive_status_ms = 990;
         for (unsigned i = 0; i < PATROL_DIAG_SDO_ENTRY_COUNT; ++i) d->sdo_due_ms[i] = 1040U;
     }
-    for (uint32_t now = 1000; now < 1500; now += 10) {
+    for (uint32_t now = 1000; now < 6000; now += 10) {
+        if (now % 1000U == 0U) d->steering_heartbeat_ms = d->drive_heartbeat_ms = now;
         BenchSteering_Tick(&g_motion.bench, now, 0, 1, 0, 0);
         BenchDrive_Tick(&g_motion.drive, now, 0, 1, 0, d->left_actual_rpm,
                         d->right_actual_rpm, d->left_rpm_ms, d->right_rpm_ms);
@@ -116,7 +118,7 @@ static void test_dual_stop(uint8_t diagnostics_due)
     }
     assert(zero_writes == 2 && drive_shutdown && g_motion.drive.phase == BENCH_IDLE);
     assert(steering_reads && g_motion.bench.stop_ms == 1000);
-    BenchSteering_Tick(&g_motion.bench, 1500, 0, 1, 0, 0);
+    BenchSteering_Tick(&g_motion.bench, 6000, 0, 1, 0, 0);
     assert(g_motion.bench.phase == BENCH_FAULT && g_motion.bench.fault == 3);
 }
 
@@ -142,14 +144,14 @@ static void test_delayed_zero_acks(void)
     assert(next.id == 0x601 && next.data[0] == 0x2B && next.data[1] == 0x40 &&
            next.data[2] == 0x60 && next.data[4] == 6 && !g_motion.drive.confirmations);
     reply(next, 1185, 1);
-    /* Slow ACKs consume the same 500 ms budget. They never renew feedback. */
+    /* Slow ACKs consume the same 5000 ms budget. They never renew feedback. */
     assert(g_motion.bench.stop_ms == 1000U && g_motion.drive.started_ms == 1000U);
     PatrolDiagnosticsSnapshot s;
     PatrolDiagnostics_Snapshot(&g_motion.diagnostics, 1185, &s);
     assert(!s.steering_feedback_fresh && !s.drive_feedback_fresh);
-    BenchSteering_Tick(&g_motion.bench, 1499, 0, 1, 0, 0);
+    BenchSteering_Tick(&g_motion.bench, 5999, 0, 1, 0, 0);
     assert(g_motion.bench.phase == BENCH_STOPPING);
-    BenchSteering_Tick(&g_motion.bench, 1500, 0, 1, 0, 0);
+    BenchSteering_Tick(&g_motion.bench, 6000, 0, 1, 0, 0);
     assert(g_motion.bench.phase == BENCH_FAULT && g_motion.bench.fault == 3);
 }
 
@@ -217,11 +219,16 @@ int main(void)
     BenchSteering_Tick(&g_motion.bench, 1200, 0, 1, 0, 0);
     assert(take(1200, &f));
     assert(f.id == 0 && f.data[0] == 0x80 && g_motion.bench.phase == BENCH_IDLE);
-    /* A genuinely stuck shutdown still trips the bounded 500 ms deadline. */
+    /* A genuinely stuck shutdown still trips the bounded 5000 ms deadline. */
     reset_fixture();
-    for (uint32_t now=1000; now<=1500; now+=10) {
+    for (uint32_t now=1000; now<=6000; now+=10) {
+        if (now % 1000U == 0U)
+            g_motion.diagnostics.steering_heartbeat_ms = g_motion.diagnostics.drive_heartbeat_ms = now;
         BenchSteering_Tick(&g_motion.bench, now, 0, 1, 0, 0);
-        if (g_motion.bench.phase == BENCH_FAULT) break;
+        if (g_motion.bench.phase == BENCH_FAULT) {
+            assert(now == 6000U);
+            break;
+        }
         if (take(now, &f)) reply(f, now+5, 1);
     }
     assert(g_motion.bench.phase == BENCH_FAULT && g_motion.bench.fault == 3 && g_motion.bench.cut_power);

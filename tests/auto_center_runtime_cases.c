@@ -162,7 +162,7 @@ int main(void)
      * the new session just because the previous steering stop is finishing. */
     reset_fixture(21000); active_steering(); PatrolRuntime_Tick();
     assert(ChassisControl_Apply(&mock_control, "acquire", "takeover", 1, 1000, 0, -10000, mock_now));
-    g_motion.bench.phase = BENCH_STOPPING; g_motion.bench.step = 21U; g_motion.bench.stop_ms = mock_now;
+    BenchSteering_Stop(&g_motion.bench, mock_now, 0U);
     PatrolRuntime_Tick();
     assert(!g_motion.auto_center.requested && mock_control.session_active && mock_control.enable_request);
 

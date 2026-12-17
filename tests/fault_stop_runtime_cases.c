@@ -231,24 +231,54 @@ static void test_bus_off_and_manual_power(void)
     puts("PASS Bus-Off fallback and powered-off CAN stop path");
 }
 
-// 验证生产转向事务在 199 ms 仍等待、200 ms 超时后优先发送双节点撤使能。
-static void test_original_sdo_timeout(void)
+// 两轴普通事务在 199 ms 仍等待、200 ms 超时后优先发送双节点撤使能。
+static void test_original_sdo_timeout(uint8_t drive)
 {
     fixture();
-    g_motion.bench.step = 30U; g_motion.bench.pending = 1U;
-    g_motion.bench.index = 0x6081U; g_motion.bench.read = 1U; g_motion.bench.width = 4U;
-    g_motion.bench.sent_ms = 801U;
+    if (drive) {
+        PatrolCanFrame request;
+        BenchDrive_Init(&g_motion.drive);
+        assert(BenchDrive_Start(&g_motion.drive, 791U));
+        assert(BenchDrive_Take(&g_motion.drive, 791U, &request) && request.id == 0U);
+        assert(BenchDrive_Take(&g_motion.drive, 801U, &request) && g_motion.drive.index == 0x6060U);
+    } else {
+        g_motion.bench.step = 30U; g_motion.bench.pending = 1U;
+        g_motion.bench.index = 0x6081U; g_motion.bench.read = 1U; g_motion.bench.width = 4U;
+        g_motion.bench.sent_ms = 801U;
+    }
     PatrolRuntime_Tick();
     assert(!sent_count && !RemoteService_State()->fault_pending && !RemoteService_State()->fault_latched);
-    assert(g_motion.bench.pending && !g_motion.bench.fault);
+    if (drive) assert(g_motion.drive.pending && !g_motion.drive.fault);
+    else assert(g_motion.bench.pending && !g_motion.bench.fault);
     mock_now = 1001U;
     PatrolRuntime_Tick();
     assert(sent_count == 2U && RemoteService_State()->fault_pending);
-    assert(g_motion.bench.fault == 6U);
+    assert(sent[0].frame.id == 0x602U && sent[1].frame.id == 0x601U);
+    if (drive) assert(g_motion.drive.fault == 4U);
+    else assert(g_motion.bench.fault == 6U);
     respond();
     for (uint32_t t = 1010U; t <= 1100U; t += 10U) tick(t);
     assert(RemoteService_State()->fault_latched && !mock_power);
-    puts("PASS 199/200ms steering timeout boundary and both shutdowns before latch");
+    printf("PASS 199/200ms %s timeout boundary and both shutdowns before latch\n",
+        drive ? "drive" : "steering");
+}
+
+// 故障停机的安全命令独立于普通 SDO，仍应在丢失 ACK 后第 40 ms 重试。
+static void test_fault_stop_retry_deadline(void)
+{
+    PatrolFaultStop stop;
+    PatrolCanFrame frame;
+    PatrolFaultStop_Init(&stop);
+    PatrolFaultStop_Begin(&stop, PATROL_FAULT_STOP_DRIVE, 1000U);
+    assert(PatrolFaultStop_Take(&stop, 1000U, &frame));
+    assert_safe_frame(&frame);
+    PatrolFaultStop_Tick(&stop, 1039U);
+    assert(!PatrolFaultStop_Take(&stop, 1039U, &frame));
+    PatrolFaultStop_Tick(&stop, 1040U);
+    assert(PatrolFaultStop_Take(&stop, 1040U, &frame));
+    assert_safe_frame(&frame);
+    assert(frame.id == 0x602U && frame.data[1] == 0x40U && frame.data[4] == 6U);
+    puts("PASS independent 39/40ms fault-stop retry boundary");
 }
 
 // 发送端拒绝提交、邮箱只剩一个、以及计时器回绕均不能阻塞主循环或提前解除故障禁止。
@@ -391,7 +421,9 @@ int main(void)
     test_missing_node_and_deadline();
     test_lost_shutdown_ack();
     test_bus_off_and_manual_power();
-    test_original_sdo_timeout();
+    test_original_sdo_timeout(0U);
+    test_original_sdo_timeout(1U);
+    test_fault_stop_retry_deadline();
     test_submission_and_wrap();
     test_ack_is_not_disabled();
     test_control_fault_sources();

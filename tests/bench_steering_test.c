@@ -89,9 +89,63 @@ static void zero_limit_bootstrap(void)
     BenchSteering_Tick(&b,0,1,0,0,0);
     assert(b.phase==BENCH_FAULT && !BenchSteering_Take(&b,1,&f));
 }
+
+static void test_steering_deadlines(void)
+{
+    BenchSteering b, late;
+    PatrolCanFrame f, r;
+    uint32_t now = 1000U;
+    BenchSteering_Init(&b);
+    assert(BenchSteering_Start(&b, -83815, -85123, -85123, 30000, now));
+    while (b.step != 15U) advance(&b, &now);
+    late = b;
+    assert(!BenchSteering_Take(&late, 6000U, &f));
+    assert(late.phase == BENCH_FAULT && late.fault == 5U && late.cut_power);
+    assert(BenchSteering_Take(&b, 5900U, &f) && b.read && b.index == 0x6041U);
+    r = reply(&b, 0x2237);
+    BenchSteering_Tick(&b, 5999U, 1, 1, 0, 0);
+    assert(b.phase == BENCH_PREPARING && b.pending);
+    late = b;
+    assert(BenchSteering_OnFrame(&late, &r, 6000U));
+    assert(late.phase == BENCH_FAULT && late.fault == 5U && late.cut_power);
+    assert(BenchSteering_OnFrame(&b, &r, 5999U) && b.phase == BENCH_ACTIVE);
+
+    /* Exercise both the ordinary write ACK timeout and a stop spanning wrap. */
+    const uint32_t stop = UINT32_MAX - 1000U;
+    BenchSteering_Stop(&b, stop, 0);
+    assert(BenchSteering_Take(&b, stop, &f) && b.index == 0x6040U && f.data[4] == 6U);
+    r = reply(&b, 0);
+    late = b;
+    assert(BenchSteering_OnFrame(&late, &r, stop + 200U));
+    assert(late.phase == BENCH_FAULT && late.fault == 6U && late.cut_power);
+    assert(BenchSteering_OnFrame(&b, &r, stop + 199U) && !b.pending);
+
+    /* An SDO or a validated TPDO can confirm at 4999 ms, but neither grants
+     * an additional 100 ms to send NMT beyond the overall stop deadline. */
+    for (int pdo = 0; pdo <= 1; ++pdo) {
+        BenchSteering confirmed = b;
+        if (pdo) {
+            assert(confirmed.tpdo_check == 2U);
+            r = (PatrolCanFrame){.id=0x181U, .dlc=7U, .data={0x31,0x22}};
+        } else {
+            assert(BenchSteering_Take(&confirmed, stop + 4900U, &f));
+            assert(confirmed.read && confirmed.index == 0x6041U);
+            r = reply(&confirmed, 0x2231);
+        }
+        assert(BenchSteering_OnFrame(&confirmed, &r, stop + 4999U));
+        assert(BenchSteering_StopFinishReady(&confirmed));
+        late = confirmed;
+        assert(!BenchSteering_Take(&late, stop + 5000U, &f));
+        assert(late.phase == BENCH_FAULT && late.fault == 3U && late.cut_power);
+        assert(BenchSteering_Take(&confirmed, stop + 4999U, &f) && f.id == 0 && f.data[0] == 0x80U);
+        assert(confirmed.phase == BENCH_IDLE && !confirmed.cut_power);
+    }
+}
+
 int main(void)
 {
     zero_limit_bootstrap();
+    test_steering_deadlines();
     SteeringCoordinate coordinate;
     BenchSteering b; PatrolCanFrame f,r; uint32_t now=0; int32_t target;
     SteeringCoordinate_Reset(&coordinate);
@@ -281,8 +335,10 @@ int main(void)
     assert(b.phase==BENCH_IDLE && !b.cut_power);
     /* A shutdown that never completes still trips the bounded stop deadline. */
     BenchSteering_Init(&b); BenchSteering_Start(&b,-83815,-85123,-85123,1000,0);
-    BenchSteering_Stop(&b,10,0); BenchSteering_Tick(&b,510,0,1,0,0);
-    assert(b.phase==BENCH_FAULT&&b.cut_power);
+    BenchSteering_Stop(&b,10,0); BenchSteering_Tick(&b,5009,0,1,0,0);
+    assert(b.phase==BENCH_STOPPING && !b.cut_power);
+    BenchSteering_Tick(&b,5010,0,1,0,0);
+    assert(b.phase==BENCH_FAULT && b.fault==3 && b.cut_power);
     BenchSteering_Init(&b); BenchSteering_Start(&b,-83815,-85123,-85123,1000,0);
     BenchSteering_Tick(&b,1,1,1,1001,0); assert(b.phase==BENCH_FAULT);
     /* Field trace: disable confirmed at 181 ms; NMT serviced after 200 ms. */
@@ -304,8 +360,8 @@ int main(void)
     BenchSteering_Stop(&b,1000,0);
     assert(BenchSteering_Take(&b,1000,&f)); r=reply(&b,0);
     assert(BenchSteering_OnFrame(&b,&r,1001));
-    assert(BenchSteering_Take(&b,1480,&f)); r=reply(&b,0x2231);
-    assert(BenchSteering_OnFrame(&b,&r,1500));
+    assert(BenchSteering_Take(&b,5980,&f)); r=reply(&b,0x2231);
+    assert(BenchSteering_OnFrame(&b,&r,6000));
     assert(b.phase==BENCH_FAULT&&b.fault==3); /* Late disable is not accepted. */
 
     BenchSteering_Init(&b); b.phase=BENCH_ACTIVE;
@@ -314,6 +370,13 @@ int main(void)
     assert(BenchSteering_OnFrame(&b,&r,1001));
     assert(BenchSteering_Take(&b,1180,&f)); r=reply(&b,0x2231);
     assert(BenchSteering_OnFrame(&b,&r,1181));
+    BenchSteering_Tick(&b,1280,0,1,0,0);
+    assert(BenchSteering_StopFinishReady(&b) && !b.cut_power);
+    BenchSteering finish = b;
+    assert(BenchSteering_Take(&finish,1280,&f) && f.id==0 && f.data[0]==0x80);
+    finish = b;
+    assert(!BenchSteering_Take(&finish,1281,&f));
+    assert(finish.phase==BENCH_FAULT && finish.fault==3U && finish.cut_power);
     BenchSteering_Tick(&b,1281,0,1,0,0);
     assert(b.phase==BENCH_FAULT&&b.cut_power); /* Housekeeping cannot hang forever. */
     /* Verified TPDO arriving at 192 ms confirms disable, including while an
@@ -342,9 +405,9 @@ int main(void)
         assert(BenchSteering_Take(&b,1000,&f)); r=reply(&b,0);
         assert(BenchSteering_OnFrame(&b,&r,1001));
         r=(PatrolCanFrame){.id=0x181,.dlc=kind==1?1:7,.data={0x31,0x22}};
-        BenchSteering_OnFrame(&b,&r,kind==2?1500:1192);
+        BenchSteering_OnFrame(&b,&r,kind==2?6000:1192);
         assert(!b.stop_confirmed); /* Unknown mapping, malformed or late PDO. */
-        BenchSteering_Tick(&b,1500,0,1,0,0);
+        BenchSteering_Tick(&b,6000,0,1,0,0);
         assert(b.phase==BENCH_FAULT);
     }
     BenchSteering_Init(&b); b.phase=BENCH_PREPARING; b.step=3;

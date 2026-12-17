@@ -31,6 +31,81 @@ static void active(BenchDrive* b,uint32_t* now)
     assert(b->phase==BENCH_ACTIVE && b->applied==0);
 }
 
+/* A matching response can arrive before the next Tick. It must satisfy both
+ * the individual transaction timeout and the original phase deadline. */
+static void test_drive_deadlines(void)
+{
+    BenchDrive b, late;
+    PatrolCanFrame f, r;
+    uint32_t now = 1000U;
+    BenchDrive_Init(&b);
+    assert(BenchDrive_Start(&b, now));
+    while (b.step != 10U) transact(&b, &now);
+    late = b;
+    assert(!BenchDrive_Take(&late, 6000U, &f));
+    assert(late.phase == BENCH_FAULT && late.fault == 5U && late.cut_power);
+    assert(BenchDrive_Take(&b, 5900U, &f) && b.read && b.index == 0x6041U);
+    r = (PatrolCanFrame){.id=0x582U, .dlc=6U, .data={0x4B,0x41,0x60,0,0x37,0x10}};
+    BenchDrive_Tick(&b, 5999U, 1, 1, 0, 0, 0, 5999U, 5999U);
+    assert(b.phase == BENCH_PREPARING && b.pending);
+    late = b;
+    assert(BenchDrive_OnFrame(&late, &r, 6000U));
+    assert(late.phase == BENCH_FAULT && late.fault == 5U && late.cut_power);
+    assert(BenchDrive_OnFrame(&b, &r, 5999U) && b.phase == BENCH_ACTIVE);
+
+    const uint32_t stop = 6100U;
+    BenchDrive_Stop(&b, stop, 0);
+    assert(BenchDrive_Take(&b, stop, &f) && b.index == 0x60FFU && !b.read);
+    r = (PatrolCanFrame){.id=0x582U, .dlc=8U, .data={0x60,0xFF,0x60,0}};
+    late = b;
+    assert(BenchDrive_OnFrame(&late, &r, stop + 200U));
+    assert(late.phase == BENCH_FAULT && late.fault == 4U && late.cut_power);
+    assert(BenchDrive_OnFrame(&b, &r, stop + 199U) && !b.pending);
+    now = stop + 200U;
+    transact(&b, &now); /* Right zero. */
+    for (unsigned i = 0U; i < 3U; ++i) {
+        now += 20U;
+        BenchDrive_Tick(&b, now, 0, 1, 0, 0, 0, now, now);
+    }
+    assert(b.confirmations == 3U);
+    transact(&b, &now); /* Shutdown ACK does not restart the stop timer. */
+    assert(BenchDrive_Take(&b, stop + 4900U, &f) && b.read && b.index == 0x6041U);
+    r = (PatrolCanFrame){.id=0x582U, .dlc=6U, .data={0x4B,0x41,0x60,0,0x11,0x10}};
+    late = b;
+    assert(BenchDrive_OnFrame(&late, &r, stop + 5000U));
+    assert(late.phase == BENCH_FAULT && late.fault == 6U && late.cut_power);
+    assert(BenchDrive_OnFrame(&b, &r, stop + 4999U));
+    late = b;
+    assert(!BenchDrive_Take(&late, stop + 5000U, &f));
+    assert(late.phase == BENCH_FAULT && late.fault == 6U && late.cut_power);
+    assert(BenchDrive_Take(&b, stop + 4999U, &f) && f.id == 0 && f.data[0] == 0x80U);
+    assert(b.phase == BENCH_IDLE && !b.cut_power);
+}
+
+/* Direction reversal and collision braking retain their own 6-second budget. */
+static void test_drive_braking_deadlines(void)
+{
+    for (int collision = 0; collision <= 1; ++collision) {
+        BenchDrive b;
+        uint32_t now = 1000U;
+        active(&b, &now);
+        BenchDrive_Tick(&b, now, 1, 1, 300, 0, 0, now, now);
+        transact(&b, &now);
+        transact(&b, &now);
+        const uint32_t start = now;
+        if (collision) BenchDrive_CollisionHold(&b, now);
+        BenchDrive_Tick(&b, now, 1, 1, -300, 300, -300, now, now);
+        transact(&b, &now);
+        transact(&b, &now);
+        now = start + 5999U;
+        BenchDrive_Tick(&b, now, 1, 1, -300, 21, -21, now, now);
+        assert(b.phase == BENCH_ACTIVE && b.reversing && !b.cut_power);
+        ++now;
+        BenchDrive_Tick(&b, now, 1, 1, -300, 21, -21, now, now);
+        assert(b.phase == BENCH_FAULT && b.fault == 6U && b.cut_power);
+    }
+}
+
 static void test_differential(void)
 {
     const int16_t speeds[] = {0,1,10,500,1000,2000};
@@ -92,6 +167,8 @@ static void test_differential(void)
 }
 int main(void)
 {
+    test_drive_deadlines();
+    test_drive_braking_deadlines();
     test_differential();
     BenchDrive b; uint32_t now=10; PatrolCanFrame f,r;
     active(&b,&now);
@@ -120,10 +197,10 @@ int main(void)
     active(&b,&now); BenchDrive_Stop(&b,now,0);
     BenchDrive_Tick(&b,now+2000,0,1,0,50,50,now,now);
     assert(b.phase==BENCH_STOPPING && !b.cut_power);
-    BenchDrive_Tick(&b,now+5999,0,1,0,50,50,now,now);
+    BenchDrive_Tick(&b,now+4999,0,1,0,50,50,now,now);
     assert(b.phase==BENCH_STOPPING && !b.cut_power);
-    BenchDrive_Tick(&b,now+6000,0,1,0,50,50,now,now);
-    assert(b.phase==BENCH_FAULT && b.cut_power);
+    BenchDrive_Tick(&b,now+5000,0,1,0,50,50,now,now);
+    assert(b.phase==BENCH_FAULT && b.fault==6U && b.cut_power);
     /* Full-scale targets reach both motor SDOs with the correct wheel signs. */
     for (int sign=-1; sign<=1; sign+=2) {
         active(&b,&now); BenchDrive_Tick(&b,now,1,1,sign*2000,0,0,now,now);
@@ -137,6 +214,9 @@ int main(void)
     assert(BenchDrive_Take(&b,now,&f));
     r=f; r.id=0x581; r.data[0]=0x60; assert(!BenchDrive_OnFrame(&b,&r,now));
     r.id=0x582; r.dlc=3; assert(!BenchDrive_OnFrame(&b,&r,now));
-    BenchDrive_Tick(&b,now+100,1,1,0,0,0,now,now); assert(b.cut_power);
+    BenchDrive_Tick(&b,now+199,1,1,0,0,0,now,now);
+    assert(b.phase==BENCH_PREPARING && b.pending && !b.cut_power);
+    BenchDrive_Tick(&b,now+200,1,1,0,0,0,now,now);
+    assert(b.phase==BENCH_FAULT && b.fault==4U && b.cut_power);
     puts("bench drive tests passed");
 }

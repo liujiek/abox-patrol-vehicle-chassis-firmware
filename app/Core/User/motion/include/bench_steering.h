@@ -4,6 +4,11 @@
 #include "patrol_canopen.h"
 
 typedef enum { BENCH_IDLE, BENCH_PREPARING, BENCH_ACTIVE, BENCH_STOPPING, BENCH_FAULT } BenchPhase;
+/* Both executors use one deadline per ordinary SDO and one per phase.
+ * A new request never restarts the phase clock. */
+#define BENCH_SDO_TIMEOUT_MS 200U
+#define BENCH_PREPARE_MS 5000U
+#define BENCH_STOP_MS 5000U
 /* Motion-write ACK loss is investigated early, inside the unchanged feedback
  * freshness gate. Verification sends uploads only and has an absolute bound. */
 #define BENCH_WRITE_ACK_WAIT_MS 60U

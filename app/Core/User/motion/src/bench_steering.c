@@ -4,13 +4,7 @@
 #include <limits.h>
 #include <string.h>
 
-/* No write retries: a trigger whose acknowledgement was lost must never replay. */
-#define TRANSACTION_MS 200U
-#define PREPARE_MS 5000U
-/* PP shutdown acknowledges the write before deceleration releases enable.
- * Vehicle status remained 0x2237 at 180 ms and reached 0x2231 at 357 ms.
- * Keep the SDO deadline independent; never re-send the shutdown write. */
-#define STOP_MS 500U
+/* Once disabled, drain a pending read and send NMT within the remaining stop budget. */
 #define STOP_FINISH_MS 100U
 #define BENCH_STEERING_ENVELOPE_MDEG VEHICLE_STEERING_TRIP_MDEG
 
@@ -147,6 +141,22 @@ static void fail(BenchSteering *b, uint32_t reason)
     b->cut_power = 1;
     b->phase = BENCH_FAULT;
 }
+
+// 发送、收帧和周期调度共用同一总期限。确认撤使能后，收尾时限不能延长整次停车。
+static uint8_t phase_expired(BenchSteering *b, uint32_t now)
+{
+    if (b->phase == BENCH_PREPARING && now - b->started_ms >= BENCH_PREPARE_MS)
+        fail(b, 5U);
+    else if (b->phase == BENCH_STOPPING &&
+             (now - b->started_ms >= BENCH_STOP_MS ||
+              ((b->stop_confirmed || b->step == STEER_STEP_STOP_COMPLETE) &&
+               now - b->stop_ms >= STOP_FINISH_MS)))
+        fail(b, 3U);
+    else
+        return 0U;
+    return 1U;
+}
+
 // 清空转向执行器全部运行状态。仅操作状态结构，不写驱动器；需要保留的已对齐限位缓存由启动函数显式恢复。
 void BenchSteering_Init(BenchSteering *b)
 {
@@ -212,6 +222,7 @@ void BenchSteering_Stop(BenchSteering *b, uint32_t now, uint8_t cut_power)
     b->verify = b->pp_ack_low = b->target_pending = 0U;
     b->phase = BENCH_STOPPING;
     b->step = STEER_STEP_STOP;
+    b->started_ms = now; /* Fixed until IDLE. stop_ms switches to the finish timer on confirmation. */
     b->stop_ms = now;
     b->stop_confirmed = 0;
 }
@@ -268,23 +279,14 @@ void BenchSteering_Tick(BenchSteering *b, uint32_t now, uint8_t requested, uint8
         }
         return;
     }
-    if (b->phase == BENCH_STOPPING)
-    {
-        if (now - b->stop_ms >= (b->stop_confirmed || b->step == STEER_STEP_STOP_COMPLETE ? STOP_FINISH_MS : STOP_MS))
-            fail(b, 3U);
-    }
-    else
+    if (phase_expired(b, now)) return;
+    if (b->phase != BENCH_STOPPING)
     {
         if (angle < -(int32_t)b->limit_mdeg || angle > b->limit_mdeg ||
             !SteeringAngle_ToControllerCount(angle, b->center, VEHICLE_STEERING_COUNTS_MILLI,
                                              VEHICLE_STEERING_DIRECTION, b->minimum, b->maximum, &b->desired))
         {
             fail(b, 4U);
-            return;
-        }
-        if (b->phase == BENCH_PREPARING && now - b->started_ms >= PREPARE_MS)
-        {
-            fail(b, 5U);
             return;
         }
         b->profile_rpm = profile_speed(angle, actual_angle);
@@ -299,7 +301,7 @@ void BenchSteering_Tick(BenchSteering *b, uint32_t now, uint8_t requested, uint8
     }
     if (b->pending && motion_write(b) && now - b->sent_ms >= BENCH_WRITE_ACK_WAIT_MS)
         begin_verify(b, now);
-    else if (b->pending && now - b->sent_ms >= TRANSACTION_MS)
+    else if (b->pending && now - b->sent_ms >= BENCH_SDO_TIMEOUT_MS)
         fail(b, 6U);
 }
 
@@ -310,6 +312,7 @@ uint8_t BenchSteering_Take(BenchSteering *b, uint32_t now, PatrolCanFrame *f)
     if (b->pending || b->phase == BENCH_IDLE || b->phase == BENCH_FAULT ||
         b->verify == VERIFY_DRAIN || b->step == STEER_STEP_ACTIVE)
         return 0;
+    if (phase_expired(b, now)) return 0U;
     if (!b->verify && b->step == STEER_STEP_TRIGGER && !b->pp_ack_low) {
         b->verify = VERIFY_ACK_LOW;
         b->stop_ms = now;
@@ -470,7 +473,7 @@ uint8_t BenchSteering_OnFrame(BenchSteering *b, const PatrolCanFrame *f, uint32_
        status can confirm disable; keep any in-flight SDO owned until drained. */
     if (f->id == 0x181 && f->dlc >= 2 && f->dlc <= 8 && b->tpdo_check == 2 &&
         b->phase == BENCH_STOPPING && b->step == STEER_STEP_READ_DISABLED &&
-        !b->stop_confirmed && now - b->stop_ms < STOP_MS) {
+        !b->stop_confirmed && now - b->started_ms < BENCH_STOP_MS) {
         uint16_t status = (uint16_t)f->data[0] | (uint16_t)f->data[1] << 8;
         if (status & 8U) { fail(b, 9U); return 1; }
         if ((status & 0x6FU) == 0x21U || (status & 0x6FU) == 0x23U ||
@@ -536,15 +539,10 @@ uint8_t BenchSteering_OnFrame(BenchSteering *b, const PatrolCanFrame *f, uint32_
         begin_verify(b, now);
         return 1U;
     }
-    if (now - b->sent_ms >= TRANSACTION_MS)
+    if (phase_expired(b, now)) return 1U;
+    if (now - b->sent_ms >= BENCH_SDO_TIMEOUT_MS)
     {
         fail(b, 6U);
-        return 1;
-    }
-    /* A late reply must not turn an expired disable deadline into success. */
-    if (b->phase == BENCH_STOPPING && now - b->stop_ms >= (b->stop_confirmed ? STOP_FINISH_MS : STOP_MS))
-    {
-        fail(b, 3U);
         return 1;
     }
     if (f->data[0] == 0x80)
