@@ -19,6 +19,7 @@
 
 ## Steering / Calibration / CANopen
 
+- 2026-12-17 现场只读核对 1.0.1 V3 关 A 后无法重新使能。转向撤使能确认超时，执行故障锁存。见[双 CAN、SWD 和 Flash 故障记录](2026-12-17-v3-t12-stop-090536/index.md)。
 - 2026-11-02：标定后追加 status 截图保存中位 `-83815`、编码器 `0`、标定有效、无故障锁存；物理完整断电过程未在截图中独立确认，见 [index](2026-11-02-0106-calibration-readback-184417-621492/index.json) / [analysis](2026-11-02-0106-calibration-readback-184417-621492/analysis.json)。
 - 2026-11-02：操作者报告已安装数字包 `0106`，CAN2 中位标定输出 `COMPLETE / calibrated=true`，保存中位 `-83815`、读回差值 `0`、编码器 `0`。原始截图见 [index](2026-11-02-0106-calibration-complete-184220-770994/index.json) / [analysis](2026-11-02-0106-calibration-complete-184220-770994/analysis.json)；完整断电保持待验收，本次未独立复读固件哈希。
 - 2026-11-02：数字编号 [0106](../../../temp-version2/README.md) 为 `0.2.106` 上电坐标与离线中位标定修复候选。相关主机回归、ARM 构建、栈、镜像布局及真实 Boot State V3 校验通过；全量仍有 9 条与基线一致的既有失败，未更新正式 dist，未烧录或现场验收。文件地址及哈希见 [manifest](../../../temp-version2/flash.manifest.json)，验证与源码快照见 [index](../../../temp-version2/index.json)。
