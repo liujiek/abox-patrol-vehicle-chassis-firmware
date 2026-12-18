@@ -37,6 +37,11 @@ class CanRemoteTests(unittest.TestCase):
                        str(ROOT / 'app/Core/User/board/src/vehicle_power_output.c')]
             if follow:
                 command.extend(['-DPATROL_T12_FOLLOW_ENABLED=1', '-DABOX_BOARD_V3=1',
+                                '-DABOX_MCU_GD32F105=1', '-DABOX_UART_ENABLED_MASK=0x19U',
+                                '-I' + str(ROOT / 'platform/hardware/api/include'),
+                                str(ROOT / 'tests/patrol_a02_port_test.c'),
+                                str(ROOT / 'app/Core/User/board/src/patrol_a02_port.c'),
+                                str(ROOT / 'app/Core/User/motion/src/patrol_a02.c'),
                                 str(ROOT / 'app/Core/User/motion/src/patrol_follow.c')])
                 if os.name != 'nt':
                     command.append('-lm')

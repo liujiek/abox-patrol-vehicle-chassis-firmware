@@ -54,6 +54,10 @@ void BenchSteering_TxFailed(BenchSteering* b);
 void BenchSteering_CollisionDiscard(BenchSteering* b);
 // 等待在途事务收尾后抛弃旧定位序列；已经发出的触发先清位，再转入最新保持位置。
 void BenchSteering_CollisionHold(BenchSteering* b);
+#if PATROL_T12_FOLLOW_ENABLED
+// 仅在 Take 成功和邮箱提交之间调用。若期间切换了目标源，撤销该次选中的定位或触发。
+uint8_t BenchSteering_DiscardHeldWrite(BenchSteering* b);
+#endif
 // 有序停车时，下一笔可发送的事务是否为转向 Shutdown 写入。
 uint8_t BenchSteering_ShutdownReady(const BenchSteering* b);
 // 查询转向停止过程是否已取得撤使能确认。用于运行层区分等待驱动器确认与最后完成步骤，避免提前释放执行器归属。

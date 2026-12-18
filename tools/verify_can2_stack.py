@@ -92,6 +92,22 @@ chains['collision enabled drive hold'] = (canopen_capacity, ['Patrol_CanopenTask
     'BenchDrive_CollisionHold'])
 chains['collision steering supersession'] = (canopen_capacity, ['Patrol_CanopenTask', 'PatrolRuntime_Tick',
     'BenchSteering_CollisionHold'])
+# The V3 safety reader shares the same motion arbiter as a CAN2 mode change.
+# Account separately for static helpers when GCC has not inlined them.
+if 'PatrolA02Port_Poll' in frames:
+    sample = ['Patrol_SafetyControlTask', 'PatrolPhyRemote_OnFollowFix']
+    chains['follow snapshot'] = (safety_capacity, ['Patrol_SafetyControlTask', 'PatrolA02Port_ReadFollow'])
+    chains['follow calculation'] = (safety_capacity, sample + ['PatrolFollow_Update'])
+    hold = [name for name in ('check_follow_input', 'invalidate_fix', 'hold_mode', 'zero_drive')
+            if name in frames]
+    fault = chains['fault transmit from CAN2'][1][2:]
+    for owner, capacity, prefix in (
+            ('fix', safety_capacity, sample),
+            ('timeout', safety_capacity, ['Patrol_SafetyControlTask', 'PatrolPhyRemote_Tick']),
+            ('switch', rx_capacity, ['Patrol_CanRxTask', 'PatrolPhyRemote_OnFrame'])):
+        chains[f'follow {owner} zero and fault'] = (capacity, prefix + hold + fault)
+        chains[f'follow {owner} hold'] = (capacity, prefix + hold +
+            ['PatrolRuntime_HoldRemoteTargets', 'BenchSteering_CollisionHold'])
 linker = (Path(__file__).resolve().parents[1] / 'app/STM32F105XX_FLASH.ld').read_text(encoding='utf-8')
 irq_capacity = int(re.search(r'_Min_Stack_Size\s*=\s*(0x[0-9a-fA-F]+)', linker)[1], 16)
 if 'patrol_can_irq' in frames:

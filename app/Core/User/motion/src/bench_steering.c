@@ -55,6 +55,17 @@ static uint8_t motion_write(const BenchSteering* b)
          b->step == STEER_STEP_CLEAR_TRIGGER || b->step == STEER_STEP_WRITE_PROFILE_SPEED_ACTIVE);
 }
 
+static void cancel_queued_target(BenchSteering* b)
+{
+#if PATROL_T12_FOLLOW_ENABLED
+    /* 607A 已选出而定位尚未触发。下次即使请求相同计数，也必须重新发起定位。 */
+    if (b->step == STEER_STEP_TRIGGER || (b->step == STEER_STEP_TARGET && b->pending))
+        b->applied = INT32_MIN;
+#endif
+    b->step = STEER_STEP_ACTIVE;
+    b->target_pending = b->stop_confirmed = 0U;
+}
+
 // 结束当前已确认步骤。核验与正常 ACK 共用相同推进规则，保留单个最新目标，不建立补发运动指令队列。
 static void complete_step(BenchSteering* b, uint32_t now)
 {
@@ -83,10 +94,8 @@ static void complete_step(BenchSteering* b, uint32_t now)
     if (b->phase == BENCH_ACTIVE && b->stop_confirmed == 2U) {
         /* A trigger already sent must be cleared; an old target write must never launch its old trigger. */
         if (old_step == STEER_STEP_TRIGGER) b->step = STEER_STEP_CLEAR_TRIGGER;
-        else if (b->step == STEER_STEP_TRIGGER || b->step == STEER_STEP_TARGET || b->step == STEER_STEP_ACTIVE) {
-            b->step = STEER_STEP_ACTIVE;
-            b->target_pending = b->stop_confirmed = 0U;
-        }
+        else if (b->step == STEER_STEP_TRIGGER || b->step == STEER_STEP_TARGET || b->step == STEER_STEP_ACTIVE)
+            cancel_queued_target(b);
     }
 }
 
@@ -248,11 +257,19 @@ void BenchSteering_CollisionHold(BenchSteering* b)
     /* stop_confirmed is only a stop flag in STOPPING; value 2 here owns collision supersession. */
     b->stop_confirmed = 2U;
     if (!b->pending && !b->verify && (b->step == STEER_STEP_ACTIVE ||
-        b->step == STEER_STEP_TARGET || b->step == STEER_STEP_TRIGGER)) {
-        b->step = STEER_STEP_ACTIVE;
-        b->target_pending = b->stop_confirmed = 0U;
-    }
+        b->step == STEER_STEP_TARGET || b->step == STEER_STEP_TRIGGER))
+        cancel_queued_target(b);
 }
+#if PATROL_T12_FOLLOW_ENABLED
+uint8_t BenchSteering_DiscardHeldWrite(BenchSteering* b)
+{
+    if (b->phase != BENCH_ACTIVE || b->stop_confirmed != 2U || b->read ||
+        (b->step != STEER_STEP_TARGET && b->step != STEER_STEP_TRIGGER)) return 0U;
+    cancel_queued_target(b);
+    b->pending = 0U;
+    return 1U;
+}
+#endif
 // 根据请求、安全条件和时间推进转向执行器。检查目标范围、计数转换、准备与事务期限；活动阶段按误差切换轮廓速度，停止阶段保留专用确认期限。
 void BenchSteering_Tick(BenchSteering *b, uint32_t now, uint8_t requested, uint8_t safe,
                         int32_t angle, int32_t actual_angle)
@@ -513,7 +530,14 @@ uint8_t BenchSteering_OnFrame(BenchSteering *b, const PatrolCanFrame *f, uint32_
         if (b->verify == VERIFY_STATUS || b->verify == VERIFY_ACK_LOW) {
             if ((value & 0x6FU) != 0x27U || (value & 8U)) { fail(b, 12U); return 1U; }
             if (b->verify == VERIFY_ACK_LOW) {
-                if (!(value & 0x1000U)) { b->pp_ack_low = 1U; b->verify = 0U; }
+                if (!(value & 0x1000U)) {
+                    b->pp_ack_low = 1U;
+                    b->verify = 0U;
+#if PATROL_T12_FOLLOW_ENABLED
+                    /* 等待旧触发前的状态上传已收齐。取消后不可再据此发出旧触发。 */
+                    if (b->stop_confirmed == 2U) cancel_queued_target(b);
+#endif
+                }
                 return 1U; /* Poll a previous high ACK only within the absolute bound. */
             }
             if (b->step == STEER_STEP_TRIGGER && (!b->pp_ack_low || !(value & 0x1000U))) return 1U;

@@ -5,7 +5,7 @@
 
 #include "patrol_canopen.h"
 
-/* B 的开关编码未实车确认。只在 V3 跟随主机测试中显式开启。 */
+/* 仅 V3 产品构建启用。实测 B 为 0 关闭、2 开启。 */
 #ifndef PATROL_T12_FOLLOW_ENABLED
 #define PATROL_T12_FOLLOW_ENABLED 0
 #endif
@@ -13,8 +13,9 @@
 #ifndef ABOX_BOARD_V3
 #error "T12 following is only supported on the V3 board"
 #endif
+#include "patrol_a02.h"
 #include "patrol_follow.h"
-#define PATROL_T12_FOLLOW_FIX_TIMEOUT_MS 100U
+#define PATROL_T12_FOLLOW_FIX_TIMEOUT_MS PATROL_A02_FIX_TIMEOUT_MS
 #define PATROL_T12_FOLLOW_MAX_RPM        2000
 /* 调用方持有控制临界区，仅提交配对的定位结果。NULL 表示定位失效。
  * received_ms 是采集时间。定位不得自行开电、取得会话或延长 T12 租约。 */

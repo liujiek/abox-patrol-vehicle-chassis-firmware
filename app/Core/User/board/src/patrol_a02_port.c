@@ -16,6 +16,32 @@ static struct {
     volatile uint32_t bytes, first_ms, last_ms;
 } rx;
 
+PatrolA02Event PatrolA02Port_ReadFollow(PatrolA02Cursor *cursor, PatrolFollowFix *fix,
+                                        uint32_t *received_ms)
+{
+    /* 高优先级读者可能恰好抢占了写者。此时跳过本轮，租约和超时检查照常执行。 */
+    uint32_t seq = g_patrol_a02.sequence;
+    if (seq & 1U) return PATROL_A02_UNCHANGED;
+    const volatile PatrolA02Snapshot *s = &g_patrol_a02.fix;
+    uint32_t pairs = s->pairs;
+    uint8_t valid = g_patrol_a02.active && s->valid;
+    PatrolFollowFix next = {s->x_m, s->z_m, s->azimuth_deg};
+    uint32_t arrival = s->pair_ms;
+    if (seq != g_patrol_a02.sequence) return PATROL_A02_UNCHANGED;
+    /* 发生 UART 错误或溢出后，不必等下一个低优先级轮询才宣告定位失效。 */
+    if (!valid || rx.error || rx.overflow) {
+        if (!cursor->valid) return PATROL_A02_UNCHANGED;
+        cursor->valid = 0U;
+        return PATROL_A02_LOST;
+    }
+    if (cursor->valid && cursor->pairs == pairs) return PATROL_A02_UNCHANGED;
+    cursor->valid = 1U;
+    cursor->pairs = pairs;
+    *received_ms = arrival;
+    *fix = next;
+    return PATROL_A02_NEW;
+}
+
 /* HT、TC、IDLE 上报累计位置。中断只搬运新到字节，不解析、不调用 RTOS。 */
 static void received(void *context, const uint8_t *data, uint16_t position)
 {

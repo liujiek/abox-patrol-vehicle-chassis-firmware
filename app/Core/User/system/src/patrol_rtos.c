@@ -323,6 +323,9 @@ static uint8_t patrol_can_healthy(unsigned bus)
 static void Patrol_SafetyControlTask(void *argument)
 {
     TickType_t last_wake = xTaskGetTickCount();
+#if PATROL_T12_FOLLOW_ENABLED
+    PatrolA02Cursor cursor = {0};
+#endif
     (void)argument;
     for (;;)
     {
@@ -347,6 +350,15 @@ static void Patrol_SafetyControlTask(void *argument)
         PatrolCanRemote_Tick(ABox_PortGetTickMs(),
             patrol_can_healthy(1U));
         /* >>>>> PHY-REMOTE: START >>>>> */
+#if PATROL_T12_FOLLOW_ENABLED
+        /* 只消费已配对数据。即使串口任务停滞，下面的 Tick 也独立撤销过期目标。 */
+        PatrolFollowFix fix;
+        uint32_t received_ms = 0U;
+        PatrolA02Event event = PatrolA02Port_ReadFollow(&cursor, &fix, &received_ms);
+        if (event != PATROL_A02_UNCHANGED)
+            PatrolPhyRemote_OnFollowFix(event == PATROL_A02_NEW ? &fix : NULL,
+                                        received_ms, ABox_PortGetTickMs());
+#endif
         PatrolPhyRemote_Tick(ABox_PortGetTickMs(),
             patrol_can_healthy(1U));
         /* <<<<< PHY-REMOTE: END <<<<< */

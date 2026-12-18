@@ -2,6 +2,9 @@
 #define CENTER_HOST_REAL_CONTROL
 #define FAULT_STOP_REAL_REMOTE
 #define FAULT_STOP_CUSTOM_TRANSPORT
+#if PATROL_T12_FOLLOW_ENABLED
+#define FAULT_STOP_CUSTOM_LOCKS
+#endif
 #include "center_runtime_stubs.h"
 #include "patrol_phy_remote.h"
 #include "time_base.h"
@@ -484,6 +487,21 @@ static void test_differential_runtime(uint16_t lost_index, int turn)
 }
 
 #if PATROL_T12_FOLLOW_ENABLED
+/* 模拟 CANopen 选帧后、邮箱提交前由更高优先级的 T12 / 安全任务撤销目标。 */
+static uint16_t cancel_before_send;
+void PatrolRuntimePort_Enter(void) {}
+void PatrolRuntimePort_Exit(void)
+{
+    uint16_t key = cancel_before_send;
+    if (!key) return;
+    if (key == 0x60FFU || key == 0x68FFU) {
+        if (!g_motion.drive.pending || g_motion.drive.index != key || !g_motion.drive.writing) return;
+    } else if (!g_motion.bench.pending || g_motion.bench.index != key) return;
+    cancel_before_send = 0U;
+    if (key == 0x6040U) handset(2U, 90U, 225U);
+    else PatrolPhyRemote_OnFollowFix(NULL, mock_now, mock_now);
+}
+
 // 由真实 T12 路径申请会话。模拟定位和手柄输入，不直接向控制器写目标。
 static void follow_start(void)
 {
@@ -503,6 +521,41 @@ static void follow_sample(uint32_t now, const PatrolFollowFix* fix)
     PatrolPhyRemote_OnFollowFix(fix, now, now);
     assert(PatrolPhyRemote_OnFrame(&stick, now, now));
     PatrolPhyRemote_Tick(now, 1U);
+}
+
+static void test_follow_cancel_in_flight(void)
+{
+    static const uint16_t indices[] = {0x607A, 0x6041, 0x6040, 0x60FF, 0x68FF};
+    const PatrolFollowFix far = {2, 3.5f, 30};
+    for (unsigned i=0; i<sizeof(indices)/sizeof(indices[0]); ++i) {
+        fixture();
+        follow_start();
+        cancel_before_send = indices[i];
+        for (uint32_t t=1010; t<1500; t+=10) {
+            if (cancel_before_send) follow_sample(t, &far);
+            else if (indices[i] == 0x6040U) { mock_now=t; handset(2U, 90U, 225U); }
+            else follow_sample(t, NULL);
+            tick(t);
+        }
+        assert(!cancel_before_send && !ack && !wheel[0] && !wheel[1]);
+        assert(!RemoteService_State()->fault_latched && !RemoteService_State()->fault_pending);
+        if (indices[i] == 0x60FFU) assert(!writes(2, 0x60FF, 2000));
+        else if (indices[i] == 0x68FFU) assert(!writes(2, 0x68FF, -2000));
+        else {
+            if (indices[i] == 0x607AU) assert(writes(1, 0x607A, 0) == 1U);
+            for (unsigned j=0; j<triggers; ++j) assert(!trigger_targets[j]);
+        }
+    }
+    /* 已送出的 3F 丢 ACK：保留只读核验，再清低触发并恢复保持角。 */
+    fixture(); follow_start();
+    drop_node=1U; drop_index=0x6040U; filter_value=1U; drop_value=0x3F;
+    for (uint32_t t=1010; t<1610; t+=10) {
+        follow_sample(t, dropped ? NULL : &far);
+        tick(t);
+    }
+    assert(dropped && triggers==2U && trigger_targets[0] && !trigger_targets[1]);
+    assert(!ack && !wheel[0] && !wheel[1] && !RemoteService_State()->fault_latched);
+    puts("PASS follow: discard old writes before submit, preserve in-flight verification and clear trigger");
 }
 
 // 跟随只给单一外轮基准。让模拟反馈暂时与目标相反，检查实际提交的转速和内轮方向。
@@ -853,6 +906,7 @@ int main(void)
     test_follow_differential();
     test_follow_speed_updates();
     test_follow_handset_handover();
+    test_follow_cancel_in_flight();
 #endif
     for (int turn=-1;turn<=1;turn+=2) {
         test_differential_runtime(0U,turn);

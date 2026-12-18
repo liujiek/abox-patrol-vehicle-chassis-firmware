@@ -125,6 +125,79 @@ static void pair(uint8_t count)
     receive(angle, sizeof(angle));
 }
 
+#if PATROL_T12_FOLLOW_ENABLED
+#include "patrol_phy_remote.h"
+#include "remote_service.h"
+
+/* 复用 UART 夹具，经实际解码器、快照、T12 心跳和会话仲裁验证目标。 */
+static void consume(PatrolA02Cursor *reader, PatrolA02Event expected)
+{
+    uint32_t ms = 0;
+    PatrolFollowFix fix;
+    PatrolA02Event e = PatrolA02Port_ReadFollow(reader, &fix, &ms);
+    assert(e == expected);
+    if (e != PATROL_A02_UNCHANGED)
+        PatrolPhyRemote_OnFollowFix(e == PATROL_A02_NEW ? &fix : NULL, ms, tick);
+    PatrolPhyRemote_Tick(tick, 1);
+}
+
+void test_a02_t12_bridge(uint32_t start)
+{
+    PatrolA02Cursor reader = {0};
+    const PatrolCanFrame stick = {PATROL_PHY_REMOTE_JOYSTICK_ID, 8, {194,1,0,0,62,254}};
+    const ChassisControl *control = RemoteService_State();
+    tick = start;
+    poll();
+    consume(&reader, PATROL_A02_UNCHANGED);
+    pair(1);
+    poll();
+    ++tick;
+    consume(&reader, PATROL_A02_NEW);
+    assert(PatrolPhyRemote_OnFrame(&stick, tick, tick));
+    assert(!control->target_rpm); /* First pair was captured at the B edge. */
+    sample(2);
+    receive(angle, sizeof(angle));
+    poll();
+    consume(&reader, PATROL_A02_UNCHANGED);
+    tick += 2;
+    receive(position, sizeof(position));
+    poll();
+    ++g_patrol_a02.sequence; /* Writer preempted. Never spin or use a torn pair. */
+    consume(&reader, PATROL_A02_UNCHANGED);
+    ++g_patrol_a02.sequence;
+    consume(&reader, PATROL_A02_NEW);
+    assert(!control->target_rpm);
+    assert(PatrolPhyRemote_OnFrame(&stick, tick, tick));
+    /* hypot(1.25, 3) = 3.25 m, not the 4.5 m spherical field. */
+    assert(control->target_rpm == 1300 && !control->target_steering_mdeg);
+    const uint32_t deadline = control->lease_deadline_ms;
+    tick = start + 100;
+    consume(&reader, PATROL_A02_UNCHANGED);
+    assert(control->target_rpm == 1300);
+    ++tick; /* Age 100 ms from angle arrival even if the decoder task stalls. */
+    consume(&reader, PATROL_A02_UNCHANGED);
+    assert(!control->target_rpm && control->lease_deadline_ms == deadline);
+    ++tick;
+    pair(3);
+    poll();
+    consume(&reader, PATROL_A02_NEW);
+    assert(PatrolPhyRemote_OnFrame(&stick, tick, tick) && control->target_rpm == 1300);
+    uart_error(ABOX_UART_ERROR_FRAMING);
+    consume(&reader, PATROL_A02_LOST);
+    assert(!control->target_rpm && control->enable_request);
+    poll();
+    consume(&reader, PATROL_A02_UNCHANGED);
+    ++tick;
+    pair(4);
+    poll();
+    consume(&reader, PATROL_A02_NEW);
+    assert(PatrolPhyRemote_OnFrame(&stick, tick, tick) && control->target_rpm == 1300);
+    static const uint8_t noise[160];
+    receive(noise, sizeof(noise));
+    consume(&reader, PATROL_A02_LOST);
+    assert(!control->target_rpm && !control->requested_rpm);
+}
+#else
 static void test_dma(void)
 {
     tick = UINT32_MAX - 40U;
@@ -243,3 +316,4 @@ int main(int argc, char **argv)
     else return 1;
     return 0;
 }
+#endif

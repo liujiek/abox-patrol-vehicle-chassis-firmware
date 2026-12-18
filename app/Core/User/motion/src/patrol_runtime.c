@@ -588,6 +588,15 @@ void PatrolRuntime_UpdateFeedback(uint32_t now)
     feedback_due = now + 20U;
 }
 
+#if PATROL_T12_FOLLOW_ENABLED
+void PatrolRuntime_HoldRemoteTargets(void)
+{
+    /* 作废旧的半对轮速和未触发定位。碰撞的三次停车确认仍由碰撞入口独立管理。 */
+    if (g_motion.drive.phase == BENCH_ACTIVE) g_motion.drive.desired = 0;
+    BenchSteering_CollisionHold(&g_motion.bench);
+}
+#endif
+
 // 执行一次运动运行层的非阻塞调度。仲裁遥控、标定和回中，推进双执行器并处理切电、故障存储与 CAN 请求；发送前再次检查会话和租约，防止选帧后授权被撤销。
 void PatrolRuntime_Tick(void)
 {
@@ -823,6 +832,18 @@ void PatrolRuntime_Tick(void)
             BenchDrive_Stop(&g_motion.drive, PatrolRuntimePort_Now(), 0);
             have_request = 0;
         }
+#if PATROL_T12_FOLLOW_ENABLED
+        /* 切换、失效或进入停车区可能保留会话与使能。只撤销本轮刚选中的旧写，
+         * 不拦截读回、清触发、停车及持续跟随中相邻档位的正常更新。 */
+        if (have_request && bench_frame == 1U && BenchSteering_DiscardHeldWrite(&g_motion.bench))
+            have_request = 0U;
+        if (have_request && bench_frame == 2U && g_motion.drive.phase == BENCH_ACTIVE &&
+            !g_motion.drive.read && g_motion.drive.writing != 0 &&
+            (!g_motion.drive.desired || !RemoteService_State()->target_rpm)) {
+            g_motion.drive.pending = 0U;
+            have_request = 0U;
+        }
+#endif
         /* Each compiled executor is restricted to its own node. */
         if (have_request && ((bench_frame == 1 && PATROL_STEERING_EXECUTOR_ENABLED &&
                 (request.id == 0x601U || (request.id == 0 && request.data[1] == 1))) ||

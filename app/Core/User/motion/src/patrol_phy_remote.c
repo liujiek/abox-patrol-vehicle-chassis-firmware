@@ -21,6 +21,26 @@ static uint8_t waiting_for_stop;
 static uint8_t switch_seen;
 static uint32_t last_switch_ms;
 
+#if PATROL_T12_FOLLOW_ENABLED
+typedef enum { T12_MANUAL, T12_FOLLOW, T12_WAIT_NEUTRAL, T12_INVALID_B } T12Mode;
+static struct {
+    PatrolFollowTarget target;
+    uint32_t updated_ms;
+    PatrolFollowState state;
+    uint8_t mode;
+    uint8_t valid;
+} follow;
+_Static_assert(sizeof(follow) <= 16U, "V3 T12 follow state exceeds RAM budget");
+#endif
+
+static void disarm(void)
+{
+    armed = last_enable = 0U;
+#if PATROL_T12_FOLLOW_ENABLED
+    memset(&follow, 0, sizeof(follow));
+#endif
+}
+
 // 检查实体 T12 是否持有当前共享控制会话。必须同时存在活动会话且 session_id 匹配 phy-remote，避免停止或续租其他控制方的会话。
 static uint8_t owns(const ChassisControl* c)
 {
@@ -40,7 +60,7 @@ static uint8_t handset_blocked(const ChassisControl* c)
 {
     if (c->fault_pending || c->fault_latched || c->feedback.motion_inhibited ||
         CenterCalibration_IsActive() || (c->session_active && !owns(c))) {
-        armed = last_enable = 0U;
+        disarm();
         release_required = 1U;
         return 1U;
     }
@@ -53,23 +73,26 @@ static void stop_remote(uint32_t now_ms)
     /* "stop" always takes effect and releases our session; targets go to zero
      * and the shared executor performs its bounded stop sequence. */
     (void)RemoteService_ApplyLocal("stop", PATROL_PHY_REMOTE_SESSION, 0, 0, 0, 0, now_ms);
-    armed = last_enable = 0U;
+    disarm();
     waiting_for_stop = 1U;
     release_required = 1U;
 }
 
 #if PATROL_T12_FOLLOW_ENABLED
-typedef enum { T12_MANUAL, T12_FOLLOW, T12_WAIT_NEUTRAL } T12Mode;
-static struct {
-    T12Mode mode;
-    PatrolFollowState state;
-    PatrolFollowTarget target;
-    uint32_t updated_ms;
-    uint8_t valid;
-} follow;
+/* 撤销行走与待换向只使用当前租约剩余时间，B 和定位都不能续租。 */
+static uint8_t zero_drive(const ChassisControl* c, int32_t angle, uint32_t now_ms)
+{
+    if (!lease_valid(c, now_ms) ||
+        !RemoteService_ApplyLocal("renew", PATROL_PHY_REMOTE_SESSION, ++control_seq,
+                                  c->lease_deadline_ms - now_ms, 0, angle, now_ms)) {
+        stop_remote(now_ms);
+        return 0U;
+    }
+    return 1U;
+}
 
 /* 切换来源或丢失定位时丢弃旧目标、待换向和滞回状态。保持当前车轮角度，
- * 避免零转角指令导致主动回中。只沿用原租约剩余时间，B 和定位都不能续命。 */
+ * 避免零转角指令导致主动回中。 */
 static void hold_mode(T12Mode mode, uint32_t now_ms)
 {
     const ChassisControl* c = RemoteService_State();
@@ -80,10 +103,17 @@ static void hold_mode(T12Mode mode, uint32_t now_ms)
     if (angle > CHASSIS_MAX_STEERING_MDEG) angle = CHASSIS_MAX_STEERING_MDEG;
     if (angle < -CHASSIS_MAX_STEERING_MDEG) angle = -CHASSIS_MAX_STEERING_MDEG;
     follow.target.steering_mdeg = angle;
-    if (!lease_valid(c, now_ms) ||
-        !RemoteService_ApplyLocal("renew", PATROL_PHY_REMOTE_SESSION, ++control_seq,
-                                  c->lease_deadline_ms - now_ms, 0, angle, now_ms))
-        stop_remote(now_ms);
+    if (zero_drive(c, angle, now_ms)) PatrolRuntime_HoldRemoteTargets();
+}
+
+/* 仅接受实测的 B 编码。异常值保持零速，恢复到手动也要重新确认摇杆回中。 */
+static void select_mode(uint8_t b, uint32_t now_ms)
+{
+    T12Mode next;
+    if (b == 0U) next = follow.mode == T12_MANUAL ? T12_MANUAL : T12_WAIT_NEUTRAL;
+    else if (b == 2U) next = T12_FOLLOW;
+    else next = T12_INVALID_B;
+    if (next != follow.mode) hold_mode(next, now_ms);
 }
 
 static void invalidate_fix(uint32_t now_ms)
@@ -99,7 +129,7 @@ static void check_follow_input(const ChassisControl* c, uint32_t now_ms)
         invalidate_fix(now_ms);
 }
 
-/* 有效定位只更新待选目标，仍由 0x10B 实体遥控心跳提交。旧样本不跨模式或会话。 */
+/* 新运动仍由 0x10B 实体遥控心跳提交。旧样本不跨模式或会话。 */
 void PatrolPhyRemote_OnFollowFix(const PatrolFollowFix* fix, uint32_t received_ms, uint32_t now_ms)
 {
     const ChassisControl* c = RemoteService_State();
@@ -124,6 +154,9 @@ void PatrolPhyRemote_OnFollowFix(const PatrolFollowFix* fix, uint32_t received_m
     }
     follow.updated_ms = received_ms;
     follow.valid = 1U;
+    /* 进入停车区即撤销旧车速，即使摇杆流中断也不等下一帧。保留原转向授权。 */
+    if (!follow.target.drive_rpm && (c->target_rpm || c->requested_rpm))
+        (void)zero_drive(c, c->target_steering_mdeg, now_ms);
 }
 #endif
 
@@ -154,8 +187,8 @@ static int16_t map_rpm(int16_t raw)
 void PatrolPhyRemote_Init(void)
 {
     control_seq = 0U;
-    armed = 0U;
-    last_enable = release_required = waiting_for_stop = 0U;
+    disarm();
+    release_required = waiting_for_stop = 0U;
     switch_seen = 0U;
     last_switch_ms = 0U;
 }
@@ -210,16 +243,9 @@ uint8_t PatrolPhyRemote_OnFrame(const PatrolCanFrame* frame, uint32_t received_m
             RemoteService_ApplyLocal("acquire", PATROL_PHY_REMOTE_SESSION,
                                      ++control_seq, PATROL_PHY_REMOTE_LEASE_MS, 0, 0, now_ms)) {
             armed = 1U;
-#if PATROL_T12_FOLLOW_ENABLED
-            memset(&follow, 0, sizeof(follow));
-#endif
         }
 #if PATROL_T12_FOLLOW_ENABLED
-        if (armed) {
-            const uint8_t want_follow = frame->data[3] != 0U;
-            if (want_follow != (follow.mode == T12_FOLLOW))
-                hold_mode(want_follow ? T12_FOLLOW : T12_WAIT_NEUTRAL, now_ms);
-        }
+        if (armed) select_mode(frame->data[3], now_ms);
 #endif
         return 1U;
     }

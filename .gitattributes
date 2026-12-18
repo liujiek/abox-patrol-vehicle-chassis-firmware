@@ -2,6 +2,7 @@ docs/operations/evidence/2026-10-14-can-stop-fix/*.log -text
 docs/operations/evidence/2026-11-11-power-ledger/*.log -text -diff
 docs/operations/evidence/2026-11-11-power-ledger/final-adapter-observer.py -text -diff
 docs/operations/evidence/2026-11-11-power-ledger/lease-adapter-observer.py -text -diff
+docs/operations/evidence/2026-12-18-v3-a02/*.jsonl -text -diff
 /firmware/**/*.bin -text -diff
 /firmware/**/release.manifest.json text eol=lf
 /OUT/patrol-chassis-*/**/*.bin -text -diff

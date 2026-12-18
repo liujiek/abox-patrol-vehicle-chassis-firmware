@@ -7,7 +7,7 @@
 enum {
     HEADER = 11, MAX_PAYLOAD = 242, TRAILER = 2,
     POSITION = 0x1D, SPHERICAL = 0x2A, RANGE = 0x2E,
-    MAX_PAIR_MS = 30, MAX_SKEW_US = 10000, STALE_MS = 100
+    MAX_PAIR_MS = 30, MAX_SKEW_US = 10000
 };
 
 _Static_assert(sizeof(float) == 4, "A02 requires binary32");
@@ -154,7 +154,7 @@ static void drain(PatrolA02Decoder *d, PatrolA02Snapshot *s, uint32_t now)
 
 void PatrolA02_Expire(PatrolA02Decoder *d, PatrolA02Snapshot *s, uint32_t now)
 {
-    if (s->valid && now - s->pair_ms >= STALE_MS) s->valid = 0;
+    if (s->valid && now - s->pair_ms >= PATROL_A02_FIX_TIMEOUT_MS) s->valid = 0;
     for (unsigned i = 0; i < 2; ++i)
         if (now - d->pending[i].arrival_ms > MAX_PAIR_MS) d->pending[i].type = 0;
     if (d->used && now - d->partial_ms > MAX_PAIR_MS) {

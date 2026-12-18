@@ -24,6 +24,10 @@ void PatrolRuntime_Init(void);
 uint8_t PatrolRuntime_AutoCenterActive(void);
 // 查询两个执行器及自动回中是否空闲。维护准备不依赖普通运行坐标，但不得接管正在停车或运行的执行器。
 uint8_t PatrolRuntime_MaintenanceReady(void);
+#if PATROL_T12_FOLLOW_ENABLED
+// 调用方持锁且已提交 T12 零速保持。取消切换前尚未发出的运动，不中断在途核验。
+void PatrolRuntime_HoldRemoteTargets(void);
+#endif
 // 执行一次运动运行层的非阻塞调度。仲裁遥控、标定和回中，推进双执行器并处理切电、故障存储与 CAN 请求；发送前再次检查会话和租约，防止选帧后授权被撤销。
 void PatrolRuntime_Tick(void);
 // 将驱动器 CAN 反馈分发给诊断与执行器。同一帧可用于状态维护和在途响应匹配；调用方须按运行层并发约定保护共享状态。

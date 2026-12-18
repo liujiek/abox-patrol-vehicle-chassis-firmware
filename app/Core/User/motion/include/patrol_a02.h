@@ -3,6 +3,9 @@
 
 #include <stdint.h>
 
+/* 从同轮最早分量到达时计时。解析器和运动监督使用同一有效期。 */
+#define PATROL_A02_FIX_TIMEOUT_MS 100U
+
 /* 仅 valid 表示有新鲜配对。失效时保留上次测量用于观察，单独测距无方向。 */
 typedef struct {
     uint32_t frames, crc_errors, format_errors;
