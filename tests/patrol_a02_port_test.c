@@ -97,9 +97,9 @@ static void uart_error(uint32_t error)
 }
 
 static uint8_t position[53], angle[35];
-static void frame(uint8_t *f, unsigned n, uint8_t id, uint8_t count, float first)
+static void frame(uint8_t *f, unsigned n, uint8_t id, uint8_t count, float first, float second, float third)
 {
-    const float values[] = {first, -2.5f, 3.0f};
+    const float values[] = {first, second, third};
     memset(f, 0, n);
     f[0] = 0xaa; f[1] = 6; f[2] = 4; f[3] = 0x83;
     f[9] = (uint8_t)(n - 13);
@@ -114,8 +114,8 @@ static void frame(uint8_t *f, unsigned n, uint8_t id, uint8_t count, float first
 
 static void sample(uint8_t count)
 {
-    frame(position, sizeof(position), 0x1d, count, 1.25f);
-    frame(angle, sizeof(angle), 0x2a, count, 4.5f);
+    frame(position, sizeof(position), 0x1d, count, 1.25f, -2.5f, 3.0f);
+    frame(angle, sizeof(angle), 0x2a, count, 4.5f, -2.5f, 3.0f);
 }
 
 static void pair(uint8_t count)
@@ -196,6 +196,28 @@ void test_a02_t12_bridge(uint32_t start)
     receive(noise, sizeof(noise));
     consume(&reader, PATROL_A02_LOST);
     assert(!control->target_rpm && !control->requested_rpm);
+    poll();
+
+    /* UART replays have new host arrival times, but only three distinct pairs can arm reverse. */
+    const uint8_t counts[] = {5, 5, 5, 6, 7};
+    for (unsigned i = 0; i < sizeof(counts); ++i) {
+        tick += 10;
+        frame(position, sizeof(position), 0x1d, counts[i], 0.66f, -2.5f, 0.88f);
+        frame(angle, sizeof(angle), 0x2a, counts[i], 4.5f, 20.0f, 3.0f);
+        receive(position, sizeof(position));
+        receive(angle, sizeof(angle));
+        poll();
+        consume(&reader, i && counts[i] == counts[i-1] ? PATROL_A02_UNCHANGED : PATROL_A02_NEW);
+        assert(!control->target_rpm && !control->requested_rpm);
+        assert(PatrolPhyRemote_OnFrame(&stick, tick, tick));
+        if (counts[i] < 7) assert(!control->requested_rpm);
+    }
+    /* hypot(0.66, 0.88) = 1.10 m. The old forward direction still requires a stopped chassis. */
+    assert(control->reversal_pending && !control->target_rpm && control->requested_rpm == -500);
+    assert(control->target_steering_mdeg == control->feedback.steering_actual_mdeg);
+    uart_error(ABOX_UART_ERROR_FRAMING);
+    consume(&reader, PATROL_A02_LOST);
+    assert(!control->reversal_pending && !control->requested_rpm && control->enable_request);
 }
 #else
 static void test_dma(void)

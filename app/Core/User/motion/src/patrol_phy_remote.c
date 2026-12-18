@@ -80,30 +80,33 @@ static void stop_remote(uint32_t now_ms)
 
 #if PATROL_T12_FOLLOW_ENABLED
 /* 撤销行走与待换向只使用当前租约剩余时间，B 和定位都不能续租。 */
-static uint8_t zero_drive(const ChassisControl* c, int32_t angle, uint32_t now_ms)
+static void zero_drive(const ChassisControl* c, uint8_t hold_angle, uint32_t now_ms)
 {
+    int32_t angle = hold_angle ? c->feedback.steering_actual_mdeg : c->target_steering_mdeg;
+    if (angle > CHASSIS_MAX_STEERING_MDEG) angle = CHASSIS_MAX_STEERING_MDEG;
+    if (angle < -CHASSIS_MAX_STEERING_MDEG) angle = -CHASSIS_MAX_STEERING_MDEG;
     if (!lease_valid(c, now_ms) ||
         !RemoteService_ApplyLocal("renew", PATROL_PHY_REMOTE_SESSION, ++control_seq,
                                   c->lease_deadline_ms - now_ms, 0, angle, now_ms)) {
         stop_remote(now_ms);
-        return 0U;
+        return;
     }
-    return 1U;
+    if (hold_angle) PatrolRuntime_HoldRemoteTargets();
 }
 
 /* 切换来源或丢失定位时丢弃旧目标、待换向和滞回状态。保持当前车轮角度，
  * 避免零转角指令导致主动回中。 */
 static void hold_mode(T12Mode mode, uint32_t now_ms)
 {
-    const ChassisControl* c = RemoteService_State();
+    /* 同一跟随会话断流时重新计数，禁止在 0.50..0.55 m 间绕过极近保护。 */
+    const uint8_t near = mode == T12_FOLLOW && follow.mode == T12_FOLLOW &&
+                         follow.state.clearance_remaining;
     memset(&follow, 0, sizeof(follow));
     follow.mode = mode;
     follow.updated_ms = now_ms;
-    int32_t angle = c->feedback.steering_actual_mdeg;
-    if (angle > CHASSIS_MAX_STEERING_MDEG) angle = CHASSIS_MAX_STEERING_MDEG;
-    if (angle < -CHASSIS_MAX_STEERING_MDEG) angle = -CHASSIS_MAX_STEERING_MDEG;
-    follow.target.steering_mdeg = angle;
-    if (zero_drive(c, angle, now_ms)) PatrolRuntime_HoldRemoteTargets();
+    follow.state.clearance_remaining = near ? PATROL_FOLLOW_CONFIRMATIONS : 0U;
+    follow.target.hold_angle = 1U;
+    zero_drive(RemoteService_State(), 1U, now_ms);
 }
 
 /* 仅接受实测的 B 编码。异常值保持零速，恢复到手动也要重新确认摇杆回中。 */
@@ -148,15 +151,24 @@ void PatrolPhyRemote_OnFollowFix(const PatrolFollowFix* fix, uint32_t received_m
         invalidate_fix(now_ms);
         if (!armed) return;
     }
-    if (!PatrolFollow_Update(&follow.state, fix, PATROL_T12_FOLLOW_MAX_RPM, &follow.target)) {
+    const uint8_t was_holding = follow.target.hold_angle;
+    if (!PatrolFollow_Update(&follow.state, fix, PATROL_T12_FOLLOW_MAX_RPM, &follow.target) ||
+        ((c->collision & CHASSIS_COLLISION_REAR) && follow.state.reverse_samples) ||
+        ((c->collision & CHASSIS_COLLISION_FRONT) && follow.target.drive_rpm > 0)) {
+        /* 触边持续受压时也不能预存该方向的目标或倒车确认帧。 */
         hold_mode(T12_FOLLOW, now_ms);
         return;
     }
     follow.updated_ms = received_ms;
     follow.valid = 1U;
-    /* 进入停车区即撤销旧车速，即使摇杆流中断也不等下一帧。保留原转向授权。 */
-    if (!follow.target.drive_rpm && (c->target_rpm || c->requested_rpm))
-        (void)zero_drive(c, c->target_steering_mdeg, now_ms);
+    /* 等待倒车、极近或倒车退出时保持轮角。跨方向跳变立即撤销旧请求，
+     * 同方向的待换向请求不得重复清零，否则会重置 6 秒换向计时。 */
+    const int rpm = follow.target.drive_rpm;
+    if (!rpm && c->active_direction < 0) follow.target.hold_angle = 1U;
+    if ((follow.target.hold_angle && !was_holding) || rpm * c->requested_rpm < 0)
+        zero_drive(c, 1U, now_ms);
+    else if (!rpm && (c->target_rpm || c->requested_rpm))
+        zero_drive(c, follow.target.hold_angle, now_ms);
 }
 #endif
 
@@ -272,7 +284,9 @@ uint8_t PatrolPhyRemote_OnFrame(const PatrolCanFrame* frame, uint32_t received_m
                     rpm == 0 && angle == 0)
                     follow.mode = T12_MANUAL;
                 rpm = follow.target.drive_rpm;
-                angle = follow.target.steering_mdeg;
+                /* 三组实测停车确认前保持已冻结的角度，下一次心跳再提交反向转角。 */
+                angle = follow.target.hold_angle || rpm * c->active_direction < 0 ?
+                        c->target_steering_mdeg : follow.target.steering_mdeg;
             }
 #endif
             if (!RemoteService_ApplyLocal("renew", PATROL_PHY_REMOTE_SESSION,

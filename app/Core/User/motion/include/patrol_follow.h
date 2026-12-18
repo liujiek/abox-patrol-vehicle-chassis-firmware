@@ -10,18 +10,24 @@ typedef struct {
     float azimuth_deg; /* A02 天线朝前、接线朝下，正值在车左。 */
 } PatrolFollowFix;
 
-/* 每次进入跟随从全零状态开始，两个滞回状态不跨会话保留。 */
+enum { PATROL_FOLLOW_CONFIRMATIONS = 3 };
+
+/* 每次进入跟随从全零状态开始。定位确认与执行器的换向停车确认相互独立。 */
 typedef struct {
-    int8_t level;     /* 车轮方向，左 -5..-1，直行 0，右 1..5 */
-    uint8_t moving;
+    /* 两个有符号档位和两个计数器共占两字节，保持 V3 遥控状态的 RAM 预算。 */
+    int8_t level : 4;       /* 车轮方向，左 -5..-1，直行 0，右 1..5 */
+    int8_t speed_stage : 4; /* 前进 1，停车 0，后退 -1..-4 */
+    uint8_t reverse_samples : 4;
+    uint8_t clearance_remaining : 4; /* 极近停车后还需连续确认的有效距离样本数 */
 } PatrolFollowState;
 
 typedef struct {
     int32_t steering_mdeg;
     int16_t drive_rpm; /* 外轮基准，左右差速由 BenchDrive 根据实测转角执行。 */
+    uint8_t hold_angle; /* 撤销待发转角并保持实测位置。 */
 } PatrolFollowTarget;
 
-/* 仅计算目标。失败时清空状态和目标，调用方须撤销跟随运动。定位数据不能延长遥控租约。 */
+/* 每个新配对只调用一次。失败时仅保留极近保护，调用方须撤销运动。定位不能延长遥控租约。 */
 uint8_t PatrolFollow_Update(PatrolFollowState* state, const PatrolFollowFix* fix,
                             int32_t max_rpm, PatrolFollowTarget* target);
 

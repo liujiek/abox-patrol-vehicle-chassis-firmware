@@ -4,6 +4,16 @@
 
 同事接手所需仓库、环境、构建测试、运动许可排查和现场待办见[项目交接与接手指南](operations/项目交接与接手指南.md)。
 
+## 2026-12-18 V3 T12 B 键跟随 1.0.5
+
+- **源码** 本地构建快照 `559f100559e2eea63fa11abbfe5f90f80f5987d5`，平台 `8e27364b7e45f8d981213e4214d1dcd10199335c`。仅 V3 启用 [B 键跟随控制](implementation/源码模块与依赖.md#v3-t12-跟随控制)。A 负责申请使能，B 为 2 时使用新配对的 X、Z 和方位角，B 为 0 时使用摇杆。关闭 B 后先清零行走，双摇杆回中后再手动接管。定位满 100 ms 未更新时请求行走零速并保持实测转角，原会话有效时可随新定位和遥控心跳自动恢复。
+- **固件** [三板型烧录包](../OUT/patrol-chassis-1.0.5/) 中 V1、V2 与 `dist` 正式文件一致。[V3 台架候选](../OUT/patrol-chassis-1.0.5/patrol-chassis-1.0.5-V3/release.manifest.json) 编译时允许动力和运动输出，启动运动许可关闭。Full 共 230,312 字节，SHA-256 为 `b3680419042d7fb0c61d8dcc03e27e4239300bb03c904b34a7f66ef0287d38d0`。各板型单独提供匹配的 `astate.bin` 及擦除态 `bstate.bin`，每页 2048 字节。
+- **验证** 107 项产品测试、产品 C 夹具和 183 项平台测试通过。覆盖 UART 解码至 T12 仲裁、B 异常编码、超时、实时差速、换向、未发旧目标取消及在途核验。协议测试使用本仓迁出前 V4 文本 `038a60c`。三板 ARM 构建、栈与分区检查、Boot 启动模拟、烧录脚本离线预检通过。六种错板镜像和六种错配 A 页均被拒绝。V3 独立重编 App 与包内 App 逐字节一致。
+- **实测数据回放** 用下方 1.0.4 的两批记录分别在主机上运行目标算法。首批 390 组均为 0 rpm、左转 30°，正前方 456 组均为 0 rpm、直行。这两批数据没有覆盖行走起步。行走零速仍可能转向。
+- **现场** 用户自行烧录并架空测试，J-Link 三次只读核对 V3 App SHA-256 均为 `e202d028aea7aff7f9807397cee6d0da511cc69bd463faccee0e741f53aad317`。仅对该 App，`g_patrol_a02` 位于 `0x2000B838`，长度 100 字节，`follow` 位于 `0x2000675C`，长度 16 字节。997 个定位与算法时间戳一致的有效快照符合速度及档位规则，540 个非零且双轮写入已完成的快照符合差速指令。稳定左、右转段内轮转速约为外轮的 65%。关 B 后回到手动，关 A 后两轴空闲，末次反馈双轮为零，无锁存故障。
+- **限制** 两次 J-Link 断读间隔约 30.1 秒和 15.6 秒。首个缺口前后串口积压或溢出、SDO 超时计数各增加一次。A 关闭期间 SDO 中止计数约每秒增加一次，具体对象与原因未确认。90% 档仅短暂过渡，行走中定位中断、恢复、地面负载及实际制动距离尚未验收。见[台架验证步骤](operations/架空行走与平台远控实现.md#v3-跟随台架验证)。
+- **原始记录** 各段 `t` 从本段起点计秒，`tick` 为板上毫秒，`angle/steer/enc` 单位为毫度，右轮反馈 `right` 已按车身前进为正换算。[使能与直行](operations/evidence/2026-12-18-v3-follow/v3-follow-20261218-102834.csv) SHA-256 `d03db4c91d7b9b84ca2e7795e2db02275fe53a5889bf8386b5a9ccdbbe58a4e1`，[零速转向](operations/evidence/2026-12-18-v3-follow/v3-follow-20261218-102834-b.csv) SHA-256 `6a0fbc141fc03e2dfb42c5664c004f2582757c225173632972dad4049a1510ba`，[左右差速及退出](operations/evidence/2026-12-18-v3-follow/v3-follow-20261218-102834-c0.csv) SHA-256 `d6a2b0f594a42d40d44164d5f69e8d9035ffdc2a898a1f18ea45318d5d4adc14`。
+
 ## 2026-12-18 V3 A02 定位接收 1.0.4
 
 - **源码** 本地构建快照 `be1b4fc78fdea1d6df888600aa1b5220cb0e3d05`，平台 `8e27364b7e45f8d981213e4214d1dcd10199335c`。V3 新增 921600 8N1 接收、CRC 校验和定位配对，100 ms 未更新则失效。按 V3 原理图板端 C4 接 A02 TX，C3 接信号地，C5 留空。见[接收和诊断说明](implementation/源码模块与依赖.md#v3-a02-定位接收)。保留手动遥控，B 键尚未接入跟随控制。
@@ -38,18 +48,18 @@
 
 - **源码** `c3acbdd45ec55514ed7e3225ed37b28c14408843`。T12 控制期间关闭 A，转向撤使能、不主动回中，行走双轮给零速，连续三组新反馈均在 ±20 rpm 内再撤使能。正常停车保持动力输出开启，取消 3 秒下电。停车中提前开的 A 不会自动生效。CAN2 键盘和云端仍可按原门禁独立接管。详见[关 A 停车与保电](operations/架空行走与平台远控实现.md#t12-关-a-停车与保电)。
 - **主机验证** 100 项产品单测、产品 C 夹具及 183 项平台测试通过。测试覆盖双轴停车交替调度、低速反馈确认、保电待机、过早开 A、外部停止与独立接管、故障复位。协议测试沿用迁出前的本仓库 V4 文本 `038a60c`。
-- **固件** [三板型烧录包](../firmware/patrol-chassis-1.0.1/) 的 V1、V2 与 `dist` 正式文件一致。[V3 台架候选](../firmware/patrol-chassis-1.0.1/patrol-chassis-1.0.1-V3/release.manifest.json) 允许动力与运动输出，启动运动许可关闭。V3 Full 为 224,696 字节，SHA-256 为 `2c2104e7e0106eecbd4d084a984d674a8153614cf7ab21385a7d9ab10de7f908`。三版 ARM 构建、栈、分区、哈希及 J-Link 离线预检通过，六种错板组合均被拒绝。工作区 `OUT/patrol-chassis-1.0.1/patrol-chassis-1.0.1-V3/` 另配与本版 App 匹配的两页启动状态文件。
+- **固件** [三板型烧录包](../OUT/patrol-chassis-1.0.1/) 的 V1、V2 与 `dist` 正式文件一致。[V3 台架候选](../OUT/patrol-chassis-1.0.1/patrol-chassis-1.0.1-V3/release.manifest.json) 允许动力与运动输出，启动运动许可关闭。V3 Full 为 224,696 字节，SHA-256 为 `2c2104e7e0106eecbd4d084a984d674a8153614cf7ab21385a7d9ab10de7f908`。三版 ARM 构建、栈、分区、哈希及 J-Link 离线预检通过，六种错板组合均被拒绝。工作区 `OUT/patrol-chassis-1.0.1/patrol-chassis-1.0.1-V3/` 另配与本版 App 匹配的两页启动状态文件。
 - **现场** 未烧录本版，未执行实车测试或 OTA。转向机构能否自由偏转、实际减速和停车时间、动力实际供电以及重新接管均待台架验证。
 
 ## 2026-12-16 三板型烧录包 1.0.0
 
-[patrol-chassis-1.0.0](../firmware/patrol-chassis-1.0.0/) 按版本集中保存三份完整烧录镜像。每份 `.bin` 与同名子目录的 Full 逐字节一致，配套的 Boot、App 和清单放在该子目录。具体命令见[选择板型和烧录包](operations/项目交接与接手指南.md#选择板型和烧录包)。
+[patrol-chassis-1.0.0](../OUT/patrol-chassis-1.0.0/) 按版本集中保存三份完整烧录镜像。每份 `.bin` 与同名子目录的 Full 逐字节一致，配套的 Boot、App 和清单放在该子目录。具体命令见[选择板型和烧录包](operations/项目交接与接手指南.md#选择板型和烧录包)。
 
 | 整包文件 | 用途 | 清单 |
 | --- | --- | --- |
-| `patrol-chassis-1.0.0-V1.bin` | V1 正式包，GD32 UFS | [V1](../firmware/patrol-chassis-1.0.0/patrol-chassis-1.0.0-V1/release.manifest.json) |
-| `patrol-chassis-1.0.0-V2.bin` | V2 正式包，STM32 UFS | [V2](../firmware/patrol-chassis-1.0.0/patrol-chassis-1.0.0-V2/release.manifest.json) |
-| `patrol-chassis-1.0.0-V3.bin` | V3 台架候选，GD32 NOR，默认编译时允许动力和运动输出 | [V3](../firmware/patrol-chassis-1.0.0/patrol-chassis-1.0.0-V3/release.manifest.json) |
+| `patrol-chassis-1.0.0-V1.bin` | V1 正式包，GD32 UFS | [V1](../OUT/patrol-chassis-1.0.0/patrol-chassis-1.0.0-V1/release.manifest.json) |
+| `patrol-chassis-1.0.0-V2.bin` | V2 正式包，STM32 UFS | [V2](../OUT/patrol-chassis-1.0.0/patrol-chassis-1.0.0-V2/release.manifest.json) |
+| `patrol-chassis-1.0.0-V3.bin` | V3 台架候选，GD32 NOR，默认编译时允许动力和运动输出 | [V3](../OUT/patrol-chassis-1.0.0/patrol-chassis-1.0.0-V3/release.manifest.json) |
 
 三板型默认打包时，V3 与 V1、V2 使用相同的输出许可，三版均保持 `startup_motion_permit=false`。单独运行 `build_release.ps1 -Board v3` 仍默认关闭动力和运动输出。早期同版本的 V3 镜像也关闭了输出，烧录前须核对配套清单中的 `actuation_enabled`、`power_output_enabled` 和 Full 的 SHA-256。
 
