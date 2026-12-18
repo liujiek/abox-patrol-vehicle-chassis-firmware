@@ -98,7 +98,7 @@ static void zero_drive(const ChassisControl* c, uint8_t hold_angle, uint32_t now
  * 避免零转角指令导致主动回中。 */
 static void hold_mode(T12Mode mode, uint32_t now_ms)
 {
-    /* 同一跟随会话断流时重新计数，禁止在 0.50..0.55 m 间绕过极近保护。 */
+    /* 同一跟随会话断流时重新计数，禁止在 30 至不足 35 cm 间绕过极近保护。 */
     const uint8_t near = mode == T12_FOLLOW && follow.mode == T12_FOLLOW &&
                          follow.state.clearance_remaining;
     memset(&follow, 0, sizeof(follow));

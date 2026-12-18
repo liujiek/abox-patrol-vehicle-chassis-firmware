@@ -8,7 +8,7 @@ enum {
     FOLLOW_STOP_DM = 20,
     FOLLOW_START_DM = 22,
     FOLLOW_FULL_DM = 40,
-    REVERSE_STEP_RPM = 250
+    REVERSE_STEP_RPM = 125
 };
 
 _Static_assert(FOLLOW_LEVELS * FOLLOW_STEP_MDEG <= CHASSIS_MAX_STEERING_MDEG,
@@ -30,14 +30,23 @@ static int8_t steering_level(float azimuth, int8_t previous)
     return (int8_t)(sign * level);
 }
 
-/* 用原始米值分档。靠近立即升档，远离多走 5 cm 才降档，1.50 m 停车不延迟。 */
+/* 直接比较未舍入的米值。每 15 cm 一档，远离时多走 5 cm 才降档。
+ * 显式列出两侧阈值，避免浮点累加改变边界。一次定位可跨多档。 */
 static int reverse_gear(float distance, int previous)
 {
-    static const float enter[] = {1.25f, 1.00f, 0.75f};
-    static const float leave[] = {1.30f, 1.05f, 0.80f};
+    static const struct { float enter_m, leave_m; } thresholds[] = {
+        {1.35f, 1.40f}, {1.20f, 1.25f}, {1.05f, 1.10f}, {0.90f, 0.95f},
+        {0.75f, 0.80f}, {0.60f, 0.65f}, {0.45f, 0.50f}
+    };
+    enum { GEARS = 1 + sizeof(thresholds) / sizeof(thresholds[0]) };
+    _Static_assert(GEARS <= 8 && GEARS * REVERSE_STEP_RPM == 1000,
+                   "Reverse gears must fit signed speed_stage and peak at 1000 rpm");
     int gear = 1;
-    while (gear <= 3 && distance < (previous > gear ? leave : enter)[gear - 1])
+    while (gear < GEARS) {
+        const float limit = previous > gear ? thresholds[gear - 1].leave_m : thresholds[gear - 1].enter_m;
+        if (distance >= limit) break;
         ++gear;
+    }
     return gear;
 }
 
@@ -61,7 +70,7 @@ uint8_t PatrolFollow_Update(PatrolFollowState* state, const PatrolFollowFix* fix
     if (!isfinite(distance)) goto invalid;
 
     /* 极近保护优先于最高倒档。不锁故障，恢复和倒车确认可使用同一批新配对。 */
-    if (distance < 0.50f || (state->clearance_remaining && distance < 0.55f)) {
+    if (distance <= 0.30f || (state->clearance_remaining && distance < 0.35f)) {
         state->clearance_remaining = PATROL_FOLLOW_CONFIRMATIONS;
         state->reverse_samples = 0U;
         hold(state, target);

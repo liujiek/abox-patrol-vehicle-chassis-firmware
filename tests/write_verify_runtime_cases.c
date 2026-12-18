@@ -558,49 +558,99 @@ static void test_follow_cancel_in_flight(void)
     puts("PASS follow: discard old writes before submit, preserve in-flight verification and clear trigger");
 }
 
+typedef struct {
+    PatrolFollowFix fix;
+    int32_t actual_mdeg, target_mdeg, rpm, left, right;
+} FollowPair;
+
+static void check_follow_pair(FollowPair pair)
+{
+    fixture();
+    assert(SteeringAngle_ToControllerCount(pair.actual_mdeg, 0, VEHICLE_STEERING_COUNTS_MILLI,
+                                           1, -82680, 82680, &measured_position));
+    g_motion.diagnostics.steering_position_count = measured_position;
+    PatrolRuntime_UpdateFeedback(mock_now);
+    follow_start();
+    for (uint32_t t = 1010U; t <= 2000U; t += 10U) {
+        if (t % 20U == 10U) follow_sample(t, &pair.fix);
+        tick(t);
+    }
+    assert(!RemoteService_State()->fault_latched && !RemoteService_State()->fault_pending);
+    assert(RemoteService_State()->target_steering_mdeg == pair.target_mdeg);
+    assert(RemoteService_State()->target_rpm == pair.rpm && g_motion.drive.applied == pair.rpm);
+    assert(wheel[0] == pair.left && wheel[1] == pair.right);
+    assert(writes(2U, 0x60FFU, pair.left) && writes(2U, 0x68FFU, pair.right));
+}
+
 // 跟随只给单一外轮基准。让模拟反馈暂时与目标相反，检查实际提交的转速和内轮方向。
 static void test_follow_differential(void)
 {
-    static const struct {
-        PatrolFollowFix fix;
-        int32_t actual_mdeg, target_mdeg, rpm, left, right;
-    } cases[] = {
+    static const FollowPair cases[] = {
         {{ 2.649f, 1.408f,  62},      0, -30000,  1000,  1000, -1000},
         {{-2.649f, 1.408f, -62},  -6000,  30000,  1000,   900, -1000},
         {{ 2.649f, 1.408f,  62},   6000, -30000,  1000,  1000,  -900},
         {{ 2.649f, 1.408f,  62}, -20000, -30000,  1000,   650, -1000},
         {{-2.649f, 1.408f, -62},  20000,  30000,  1000,  1000,  -650},
-        /* 后退四档。按实际转角选择内轮，0x68FF 的右轮转速带安装镜像。 */
-        {{ 0.30f, 0.40f,  36.87f},  20000,  24000, -1000, -1000,  650},
-        {{-0.45f, 0.60f, -36.87f}, -20000, -24000,  -750,  -487,  750},
-        {{ 0.60f, 0.80f,  36.87f},  -6000,  24000,  -500,  -450,  500},
-        {{-0.75f, 1.00f, -36.87f},   6000, -24000,  -250,  -250,  225}
+        /* 后退八档，每档均测两个方向。内轮乘比例后向零截断。 */
+        {{0.24f, 0.32f, 36.87f},  20000, 24000, -1000, -1000,  650},
+        {{0.30f, 0.40f, 36.87f},  20000, 24000,  -875,  -875,  568},
+        {{0.39f, 0.52f, 36.87f}, -20000, 24000,  -750,  -487,  750},
+        {{0.48f, 0.64f, 36.87f},   6000, 24000,  -625,  -625,  562},
+        {{0.60f, 0.80f, 36.87f},  -6000, 24000,  -500,  -450,  500},
+        {{0.66f, 0.88f, 36.87f}, -20000, 24000,  -375,  -243,  375},
+        {{0.75f, 1.00f, 36.87f},   6000, 24000,  -250,  -250,  225},
+        {{0.84f, 1.12f, 36.87f},  20000, 24000,  -125,  -125,   81}
     };
     for (unsigned i = 0; i < sizeof(cases)/sizeof(cases[0]); ++i) {
-        fixture();
-        assert(SteeringAngle_ToControllerCount(cases[i].actual_mdeg, 0, VEHICLE_STEERING_COUNTS_MILLI,
-                                               1, -82680, 82680, &measured_position));
-        g_motion.diagnostics.steering_position_count = measured_position;
-        PatrolRuntime_UpdateFeedback(mock_now);
-        follow_start();
-        for (uint32_t t = 1010U; t <= 2000U; t += 10U) {
-            if (t % 20U == 10U) follow_sample(t, &cases[i].fix);
-            tick(t);
-        }
-        assert(!RemoteService_State()->fault_latched && !RemoteService_State()->fault_pending);
-        assert(RemoteService_State()->target_steering_mdeg == cases[i].target_mdeg);
-        assert(RemoteService_State()->target_rpm == cases[i].rpm && g_motion.drive.applied == cases[i].rpm);
-        assert(wheel[0] == cases[i].left && wheel[1] == cases[i].right);
-        assert(writes(2U, 0x60FFU, cases[i].left) && writes(2U, 0x68FFU, cases[i].right));
+        FollowPair pair = cases[i];
+        check_follow_pair(pair);
+        if (pair.rpm >= 0) continue;
+        pair.fix.x_m = -pair.fix.x_m;
+        pair.fix.azimuth_deg = -pair.fix.azimuth_deg;
+        pair.actual_mdeg = -pair.actual_mdeg;
+        pair.target_mdeg = -pair.target_mdeg;
+        /* 左右互换后还要变换右轮 0x68FF 的安装符号。 */
+        pair.left = -cases[i].right;
+        pair.right = -cases[i].left;
+        check_follow_pair(pair);
     }
-    puts("PASS follow: forward and four reverse speeds, measured steering selects 90%/65% inner wheel");
+    puts("PASS follow: forward and eight reverse speeds, both turns with 90%/65% inner wheel");
+}
+
+// 倒车同向跨档直接更新。两条 SDO 可以分开发送，过程中任一轮都不能经过软件插入的中间转速。
+static void test_follow_reverse_steps(void)
+{
+    static const struct { float distance; int32_t rpm; } steps[] = {
+        {1.40f, -125}, {0.31f, -1000}, {0.49f, -1000}, {0.50f, -875},
+        {1.40f, -125}, {0.40f, -1000}, {1.50f, 0}
+    };
+    fixture();
+    follow_start();
+    const ChassisControl* c = RemoteService_State();
+    for (unsigned i = 0U; i < sizeof(steps)/sizeof(steps[0]); ++i) {
+        const PatrolFollowFix fix = {0, steps[i].distance, 0};
+        const int32_t prior = wheel[0], next = steps[i].rpm;
+        const uint32_t end = mock_now + (i ? 200U : 1000U);
+        for (uint32_t t = mock_now + 10U; t <= end; t += 10U) {
+            if (t % 20U == 10U) follow_sample(t, &fix);
+            tick(t);
+            if (i) {
+                assert(c->target_rpm == next);
+                assert(wheel[0] == prior || wheel[0] == next);
+                assert(wheel[1] == -prior || wheel[1] == -next);
+            }
+        }
+        assert(!c->fault_pending && !c->fault_latched && c->enable_request);
+        assert(wheel[0] == next && wheel[1] == -next);
+    }
+    puts("PASS follow: reverse gear jumps, 5 cm hysteresis and immediate stop at 1.50 m");
 }
 
 // 左轮刚收到倒车命令即进入极近区。即使还没有新手柄帧，也必须撤销旧的右轮命令并保持实测角。
 static void test_follow_proximity_stop(void)
 {
-    const PatrolFollowFix reverse = {0, 1.1f, 20}, close = {0, 0.49f, -45};
-    const PatrolFollowFix guarded = {0, 0.54f, -45}, clear = {0, 0.55f, 20};
+    const PatrolFollowFix reverse = {0, 1.0f, 20}, close = {0, 0.30f, -45};
+    const PatrolFollowFix guarded = {0, 0.34f, -45}, clear = {0, 0.35f, 20};
     fixture();
     assert(SteeringAngle_ToControllerCount(-6000, 0, VEHICLE_STEERING_COUNTS_MILLI,
                                            1, -82680, 82680, &measured_position));
@@ -625,6 +675,7 @@ static void test_follow_proximity_stop(void)
         assert(c->enable_request && enabled[0] && enabled[1] && !c->fault_latched && !c->fault_pending);
         if (t < resume) assert(c->target_steering_mdeg == held && !c->target_rpm);
         if (t >= resume && t < resume + 40U) assert(!wheel[0] && !wheel[1] && !c->requested_rpm);
+        if (t == resume + 40U) assert(c->target_rpm == -1000);
     }
     assert(!writes(2U, 0x68FFU, 500));
     assert(c->target_rpm == -1000 && wheel[0] == -900 && wheel[1] == 1000);
@@ -1012,6 +1063,7 @@ int main(void)
     test_differential_half_pair_proof(1U);
 #if PATROL_T12_FOLLOW_ENABLED
     test_follow_differential();
+    test_follow_reverse_steps();
     test_follow_proximity_stop();
     test_follow_reversal(1, 0U);
     test_follow_reversal(-1, 0U);

@@ -16,7 +16,7 @@ enum { PATROL_FOLLOW_CONFIRMATIONS = 3 };
 typedef struct {
     /* 两个有符号档位和两个计数器共占两字节，保持 V3 遥控状态的 RAM 预算。 */
     int8_t level : 4;       /* 车轮方向，左 -5..-1，直行 0，右 1..5 */
-    int8_t speed_stage : 4; /* 前进 1，停车 0，后退 -1..-4 */
+    int8_t speed_stage : 4; /* 前进 1，停车 0，后退 -1..-8 */
     uint8_t reverse_samples : 4;
     uint8_t clearance_remaining : 4; /* 极近停车后还需连续确认的有效距离样本数 */
 } PatrolFollowState;

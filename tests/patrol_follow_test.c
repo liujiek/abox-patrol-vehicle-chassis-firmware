@@ -74,26 +74,30 @@ static PatrolFollowTarget start_reverse(PatrolFollowState* state, float z, float
 static void test_reverse_gears(void)
 {
     /* Check all initial boundaries before any hysteresis, without rounding to dm. */
-    for (int mm = 500; mm < 1500; ++mm) {
+    for (int mm = 301; mm < 1500; ++mm) {
         PatrolFollowState s = {0};
-        int gear = 1 + (1499 - mm) / 250;
-        assert(start_reverse(&s, mm / 1000.0f, 0).drive_rpm == -250 * gear);
+        int gear = 1 + (1499 - mm) / 150;
+        assert(start_reverse(&s, mm / 1000.0f, 0).drive_rpm == -125 * gear);
+        assert(s.speed_stage == -gear);
     }
     PatrolFollowState s = {0};
-    assert(start_reverse(&s, 1.49f, 0).drive_rpm == -250);
-    const float enter[] = {1.25f, 1.0f, 0.75f};
-    const float leave[] = {1.30f, 1.05f, 0.80f};
-    for (int i = 0; i < 3; ++i) {
-        int slow = -(i + 1) * 250;
-        assert(update(&s, 0, enter[i], 0).drive_rpm == slow);
-        assert(update(&s, 0, enter[i] - .001f, 0).drive_rpm == slow - 250);
-        assert(update(&s, 0, leave[i] - .001f, 0).drive_rpm == slow - 250);
-        assert(update(&s, 0, leave[i], 0).drive_rpm == slow);
-        assert(update(&s, 0, enter[i] - .001f, 0).drive_rpm == slow - 250);
+    assert(start_reverse(&s, 1.49f, 0).drive_rpm == -125);
+    for (int i = 1; i <= 7; ++i) {
+        const int boundary_mm = 1500 - i * 150;
+        const int slow = -125 * i;
+        assert(update(&s, 0, boundary_mm / 1000.0f, 0).drive_rpm == slow);
+        for (int offset = -1; offset < 50; ++offset)
+            assert(update(&s, 0, (boundary_mm + offset) / 1000.0f, 0).drive_rpm == slow - 125);
+        assert(update(&s, 0, (boundary_mm + 50) / 1000.0f, 0).drive_rpm == slow);
+        assert(update(&s, 0, (boundary_mm - 1) / 1000.0f, 0).drive_rpm == slow - 125);
     }
-    assert(update(&s, 0, 1.30f, 0).drive_rpm == -250);
-    assert(update(&s, .3f, .4f, 0).drive_rpm == -1000);
-    const PatrolFollowFix close = {0, .5f, 20};
+    /* No intermediate ramp on full-range changes. The eighth gear must survive a sign change. */
+    assert(update(&s, 0, .49f, -50).drive_rpm == -1000);
+    assert(s.speed_stage == -8 && s.level == -5);
+    assert(update(&s, 0, 1.40f, 50).drive_rpm == -125);
+    assert(s.speed_stage == -1 && s.level == 5);
+    assert(update(&s, .24f, .32f, 0).drive_rpm == -1000);
+    const PatrolFollowFix close = {0, .4f, 20};
     PatrolFollowTarget target;
     assert(PatrolFollow_Update(&s, &close, 2000, &target) && target.drive_rpm == -1000);
     assert(PatrolFollow_Update(&s, &close, 600, &target) && target.drive_rpm == -600);
@@ -119,7 +123,7 @@ static void test_reverse_steering(void)
             assert(update(&s, 0, 1.2f, side*(a-2.01f)).steering_mdeg == angle-side*6000);
         }
         PatrolFollowTarget t = update(&s, 0, 1.2f, side * 90);
-        assert(t.steering_mdeg == side * 30000 && t.drive_rpm == -500);
+        assert(t.steering_mdeg == side * 30000 && t.drive_rpm == -250);
         assert(!update(&s, 0, 1.2f, -side * 9).steering_mdeg);
         assert(update(&s, 0, 1.2f, side * 50).steering_mdeg == side * 30000);
         assert(!update(&s, 0, 3.0f, -side * 9).steering_mdeg);
@@ -129,25 +133,25 @@ static void test_reverse_steering(void)
 static void test_proximity(void)
 {
     PatrolFollowState s = {0};
-    PatrolFollowTarget t = start_reverse(&s, .50f, 50);
+    PatrolFollowTarget t = start_reverse(&s, .3001f, 50);
     assert(t.drive_rpm == -1000);
-    t = update(&s, 0, .4999f, -45);
+    t = update(&s, 0, .30f, -45);
     assert(t.hold_angle && !t.drive_rpm);
-    for (int i = 0; i < 4; ++i) assert(update(&s, 0, .50f, 50).hold_angle);
-    assert(update(&s, 0, .55f, 50).hold_angle);
+    for (int i = 0; i < 4; ++i) assert(update(&s, 0, .3001f, 50).hold_angle);
+    assert(update(&s, 0, .35f, 50).hold_angle);
     assert(update(&s, 0, .70f, 50).hold_angle);
-    assert(update(&s, 0, .5499f, 50).hold_angle);
-    assert(update(&s, 0, .55f, 50).hold_angle);
+    assert(update(&s, 0, .3499f, 50).hold_angle);
+    assert(update(&s, 0, .35f, 50).hold_angle);
     assert(!PatrolFollow_Update(&s, NULL, 2000, &t));
-    assert(update(&s, 0, .54f, 50).hold_angle);
-    assert(start_reverse(&s, .55f, -20).drive_rpm == -1000);
-    assert(update(&s, 0, .50f, 0).drive_rpm == -1000);
+    assert(update(&s, 0, .34f, 50).hold_angle);
+    assert(start_reverse(&s, .35f, -20).drive_rpm == -1000);
+    assert(update(&s, 0, .31f, 0).drive_rpm == -1000);
     /* Clearance outside the reverse band cannot count as an in-band sample. */
     assert(update(&s, 0, 0, 0).hold_angle);
     assert(update(&s, 0, 1.8f, 0).hold_angle);
     assert(update(&s, 0, 2.4f, 0).hold_angle);
     assert(start_reverse(&s, 1.0f, 10).drive_rpm == -500);
-    assert(update(&s, 0, .49f, 0).hold_angle);
+    assert(update(&s, 0, .29f, 0).hold_angle);
     for (int i = 0; i < 2; ++i) assert(update(&s, 0, 3, 0).hold_angle);
     assert(update(&s, 0, 3, 0).drive_rpm == 500);
 }
