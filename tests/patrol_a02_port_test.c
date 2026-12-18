@@ -213,7 +213,7 @@ void test_a02_t12_bridge(uint32_t start)
         if (counts[i] < 7) assert(!control->requested_rpm);
     }
     /* hypot(0.66, 0.88) = 1.10 m. The old forward direction still requires a stopped chassis. */
-    assert(control->reversal_pending && !control->target_rpm && control->requested_rpm == -375);
+    assert(control->reversal_pending && !control->target_rpm && control->requested_rpm == -333);
     assert(control->target_steering_mdeg == control->feedback.steering_actual_mdeg);
     uart_error(ABOX_UART_ERROR_FRAMING);
     consume(&reader, PATROL_A02_LOST);

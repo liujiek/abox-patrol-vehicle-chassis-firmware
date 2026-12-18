@@ -137,6 +137,9 @@ typedef struct {
     SteeringCoordinate coordinate;
     uint8_t coordinate_reset_requested;
     uint8_t coordinate_preparing; /* Reuses alignment padding. */
+#if PATROL_T12_FOLLOW_ENABLED
+    uint8_t follow_stop_queued;
+#endif
     union {
         int32_t coordinate_calibration_center; /* Valid epoch only. */
         uint32_t coordinate_prepare_ms; /* Bootstrap only; no valid epoch yet. */

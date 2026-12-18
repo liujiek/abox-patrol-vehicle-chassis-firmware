@@ -98,6 +98,8 @@ if 'PatrolA02Port_Poll' in frames:
     sample = ['Patrol_SafetyControlTask', 'PatrolPhyRemote_OnFollowFix']
     chains['follow snapshot'] = (safety_capacity, ['Patrol_SafetyControlTask', 'PatrolA02Port_ReadFollow'])
     chains['follow calculation'] = (safety_capacity, sample + ['PatrolFollow_Update'])
+    chains['follow stop during enable'] = (canopen_capacity, ['Patrol_CanopenTask',
+        'PatrolRuntime_Tick', 'BenchDrive_BeginFollowStop'])
     hold = [name for name in ('check_follow_input', 'invalidate_fix', 'hold_mode', 'zero_drive')
             if name in frames]
     fault = chains['fault transmit from CAN2'][1][2:]
@@ -108,6 +110,14 @@ if 'PatrolA02Port_Poll' in frames:
         chains[f'follow {owner} zero and fault'] = (capacity, prefix + hold + fault)
         chains[f'follow {owner} hold'] = (capacity, prefix + hold +
             ['PatrolRuntime_HoldRemoteTargets', 'BenchSteering_CollisionHold'])
+        observe = [fn for fn in ('check_follow_input', 'check_wheel_stop') if fn in frames]
+        chains[f'follow {owner} wheel stop'] = (capacity, prefix + observe +
+            ['PatrolRuntime_FollowStopPending', 'BenchDrive_FollowStopping'])
+        if owner != 'timeout':
+            select = ['select_mode'] if owner == 'switch' and 'select_mode' in frames else []
+            chains[f'follow {owner} request stop'] = (capacity, prefix + select +
+                ['PatrolRuntime_RequestFollowStop', 'PatrolRuntime_FollowStopPending',
+                 'BenchDrive_FollowStopping', 'BenchDrive_BeginFollowStop'])
 linker = (Path(__file__).resolve().parents[1] / 'app/STM32F105XX_FLASH.ld').read_text(encoding='utf-8')
 irq_capacity = int(re.search(r'_Min_Stack_Size\s*=\s*(0x[0-9a-fA-F]+)', linker)[1], 16)
 if 'patrol_can_irq' in frames:

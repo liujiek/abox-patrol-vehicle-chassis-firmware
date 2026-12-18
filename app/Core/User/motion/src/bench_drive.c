@@ -178,13 +178,44 @@ void BenchDrive_TxFailed(BenchDrive *b)
 {
     fail(b, 2);
 }
-// reversing=2 表示等待旧事务收尾，3 表示防撞双轮零速确认；复用原状态空间，不增加静态 RAM。
+/* reversing 的 0/1 为普通运行和换向。两种保持停车都先等在途事务收尾，
+ * 再明确写双零并等三组实测。极近停车不解除原有换向方向记忆。 */
+enum {
+    COLLISION_DRAIN = 2, COLLISION_CONFIRM = 3,
+    FOLLOW_DRAIN = 4, FOLLOW_CONFIRM = 5
+};
+
+#if PATROL_T12_FOLLOW_ENABLED
+uint8_t BenchDrive_BeginFollowStop(BenchDrive* b, uint32_t now)
+{
+    if (b->phase != BENCH_ACTIVE) return 0U;
+    /* 给已有的换向或碰撞停车追加双零确认时，保留原期限。 */
+    if (!b->reversing) b->started_ms = now;
+    b->desired = 0;
+    b->reversing = FOLLOW_DRAIN;
+    b->confirmations = 0U;
+    return 1U;
+}
+
+uint8_t BenchDrive_FollowStopping(const BenchDrive* b)
+{
+    return b->reversing == FOLLOW_DRAIN || b->reversing == FOLLOW_CONFIRM;
+}
+#endif
+
 void BenchDrive_CollisionHold(BenchDrive* b, uint32_t now)
 {
     if (b->phase != BENCH_ACTIVE && b->phase != BENCH_PREPARING) return;
     b->desired = 0;
-    b->reversing = 2U;
     b->confirmations = 0U;
+#if PATROL_T12_FOLLOW_ENABLED
+    /* 新触边仍须重新写零，但不能延长已有极近停车的期限。 */
+    if (BenchDrive_FollowStopping(b)) {
+        b->reversing = FOLLOW_DRAIN;
+        return;
+    }
+#endif
+    b->reversing = COLLISION_DRAIN;
     b->started_ms = now;
 }
 
@@ -200,7 +231,7 @@ void BenchDrive_Tick(BenchDrive *b, uint32_t now, uint8_t requested, uint8_t saf
 {
     if (b->phase == BENCH_IDLE || b->phase == BENCH_FAULT)
         return;
-    if (b->reversing >= 2U) rpm = 0; /* Recovery cannot overwrite an unfinished collision zero pair. */
+    if (b->reversing >= COLLISION_DRAIN) rpm = 0;
     if (!safe || abs(rpm) > BENCH_DRIVE_MAX_RPM)
     {
         fail(b, 3);
@@ -208,7 +239,7 @@ void BenchDrive_Tick(BenchDrive *b, uint32_t now, uint8_t requested, uint8_t saf
     }
     if (!requested)
         BenchDrive_Stop(b, now, 0);
-    if (b->reversing >= 2U && now - b->started_ms >= 6000U) { fail(b, 6U); return; }
+    if (b->reversing >= COLLISION_DRAIN && now - b->started_ms >= 6000U) { fail(b, 6U); return; }
     if (b->verify)
     {
         if (now - b->zero_ms >= BENCH_WRITE_VERIFY_MS) {
@@ -230,11 +261,15 @@ void BenchDrive_Tick(BenchDrive *b, uint32_t now, uint8_t requested, uint8_t saf
     }
     if (b->phase != BENCH_STOPPING)
         b->desired = rpm;
-    if (b->phase == BENCH_ACTIVE && b->reversing == 2U && !b->pending && !b->verify) {
+    uint8_t confirm = b->reversing == COLLISION_DRAIN ? COLLISION_CONFIRM : 0U;
+#if PATROL_T12_FOLLOW_ENABLED
+    if (b->reversing == FOLLOW_DRAIN) confirm = FOLLOW_CONFIRM;
+#endif
+    if (b->phase == BENCH_ACTIVE && confirm && !b->pending && !b->verify) {
         b->desired = b->writing = 0;
         b->writing_percent = 0;
         b->step = DRIVE_STEP_TARGET_LEFT;
-        b->reversing = 3U;
+        b->reversing = confirm;
     }
     if (b->phase == BENCH_ACTIVE && b->step == DRIVE_STEP_ACTIVE)
     {
@@ -279,8 +314,13 @@ void BenchDrive_Tick(BenchDrive *b, uint32_t now, uint8_t requested, uint8_t saf
             {
                 if (b->phase == BENCH_STOPPING)
                     b->step = DRIVE_STEP_DISABLE;
-                else if (b->reversing == 3U) {
-                    /* Collision ends in enabled zero hold, without shutdown/NMT or automatic restart. */
+#if PATROL_T12_FOLLOW_ENABLED
+                else if (b->reversing == FOLLOW_CONFIRM) {
+                    /* 保持使能、零速和原方向。待后续新请求重新仲裁。 */
+                    b->reversing = 0U;
+                }
+#endif
+                else if (b->reversing == COLLISION_CONFIRM) {
                     b->reversing = 0U;
                     b->direction = 0;
                     b->step = DRIVE_STEP_ACTIVE;

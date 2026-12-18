@@ -148,6 +148,9 @@ static uint8_t service_fault_stop(void)
 void PatrolRuntime_Init(void)
 {
     recovery_next_node = 0U;
+#if PATROL_T12_FOLLOW_ENABLED
+    g_motion.follow_stop_queued = 0U;
+#endif
     g_motion.coordinate_preparing = 0U;
     PatrolFaultStop_Init(&fault_stop);
     PatrolDiagnostics_Init(&g_motion.diagnostics);
@@ -175,6 +178,9 @@ uint8_t PatrolRuntime_ResetFault(void)
         g_motion.center_cal.encoder_write_state==4U) { PatrolRuntimePort_Exit(); return 0; }
     RemoteService_Revoke(); PatrolRuntimePort_AbortCanTx();
     BenchSteering_Init(&g_motion.bench); BenchDrive_Init(&g_motion.drive);
+#if PATROL_T12_FOLLOW_ENABLED
+    g_motion.follow_stop_queued = 0U;
+#endif
     g_motion.diagnostics.pending_valid=0; g_motion.bench_transport_stopped=0;
     SteeringCoordinate_Reset(&g_motion.coordinate); g_motion.coordinate_reset_requested=0;
     PatrolAutoCenter_Cancel(&g_motion.auto_center);
@@ -589,6 +595,17 @@ void PatrolRuntime_UpdateFeedback(uint32_t now)
 }
 
 #if PATROL_T12_FOLLOW_ENABLED
+uint8_t PatrolRuntime_FollowStopPending(void)
+{
+    return g_motion.follow_stop_queued || BenchDrive_FollowStopping(&g_motion.drive);
+}
+
+void PatrolRuntime_RequestFollowStop(uint32_t now_ms)
+{
+    if (PatrolRuntime_FollowStopPending()) return;
+    g_motion.follow_stop_queued = !BenchDrive_BeginFollowStop(&g_motion.drive, now_ms);
+}
+
 void PatrolRuntime_HoldRemoteTargets(void)
 {
     /* 作废旧的半对轮速和未触发定位。碰撞的三次停车确认仍由碰撞入口独立管理。 */
@@ -733,6 +750,14 @@ void PatrolRuntime_Tick(void)
         if (PATROL_CHASSIS_ACTUATION_ENABLED && PATROL_DRIVE_EXECUTOR_ENABLED && drive_requested && executor_safe &&
             g_motion.bench.phase == BENCH_ACTIVE && g_motion.drive.phase == BENCH_IDLE)
             BenchDrive_Start(&g_motion.drive, now);
+#if PATROL_T12_FOLLOW_ENABLED
+        /* A 关闭或失去授权时由原有撤使能流程接管。准备期间先保留请求，
+         * 避免先开 B 的车辆在行走轴尚未启动时把空闲误判为停稳。 */
+        if (!remote_requested) g_motion.follow_stop_queued = 0U;
+        if (g_motion.follow_stop_queued && drive_requested && executor_safe &&
+            BenchDrive_BeginFollowStop(&g_motion.drive, now))
+            g_motion.follow_stop_queued = 0U;
+#endif
         uint8_t drive_was_verifying = g_motion.drive.verify;
         uint8_t steer_was_verifying = g_motion.bench.verify;
         BenchDrive_SetSteeringAngle(&g_motion.drive, c->feedback.steering_actual_mdeg);

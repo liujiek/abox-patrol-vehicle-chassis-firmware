@@ -27,7 +27,9 @@ static struct {
     PatrolFollowTarget target;
     uint32_t updated_ms;
     PatrolFollowState state;
-    uint8_t mode;
+    uint8_t mode : 6;
+    uint8_t manual_motion : 1;
+    uint8_t waiting_for_wheels : 1;
     uint8_t valid;
 } follow;
 _Static_assert(sizeof(follow) <= 16U, "V3 T12 follow state exceeds RAM budget");
@@ -98,14 +100,14 @@ static void zero_drive(const ChassisControl* c, uint8_t hold_angle, uint32_t now
  * 避免零转角指令导致主动回中。 */
 static void hold_mode(T12Mode mode, uint32_t now_ms)
 {
-    /* 同一跟随会话断流时重新计数，禁止在 30 至不足 35 cm 间绕过极近保护。 */
-    const uint8_t near = mode == T12_FOLLOW && follow.mode == T12_FOLLOW &&
-                         follow.state.clearance_remaining;
-    memset(&follow, 0, sizeof(follow));
+    /* 切换 B 或断流会丢弃定位计数，但不能解除停车和 35 cm 回差。 */
     follow.mode = mode;
+    follow.valid = 0U;
     follow.updated_ms = now_ms;
-    follow.state.clearance_remaining = near ? PATROL_FOLLOW_CONFIRMATIONS : 0U;
-    follow.target.hold_angle = 1U;
+    follow.state = (PatrolFollowState){
+        .clearance_remaining = follow.state.clearance_remaining ? PATROL_FOLLOW_CONFIRMATIONS : 0U
+    };
+    follow.target = (PatrolFollowTarget){.hold_angle = 1U};
     zero_drive(RemoteService_State(), 1U, now_ms);
 }
 
@@ -116,7 +118,14 @@ static void select_mode(uint8_t b, uint32_t now_ms)
     if (b == 0U) next = follow.mode == T12_MANUAL ? T12_MANUAL : T12_WAIT_NEUTRAL;
     else if (b == 2U) next = T12_FOLLOW;
     else next = T12_INVALID_B;
-    if (next != follow.mode) hold_mode(next, now_ms);
+    if (next == follow.mode) return;
+    hold_mode(next, now_ms);
+    /* 手动行驶使先前的停稳确认失效。重新切入跟随时仍保留 35 cm 的距离保护。 */
+    if (armed && next == T12_FOLLOW && follow.manual_motion) {
+        follow.manual_motion = 0U;
+        follow.waiting_for_wheels = 1U;
+        PatrolRuntime_RequestFollowStop(now_ms);
+    }
 }
 
 static void invalidate_fix(uint32_t now_ms)
@@ -125,8 +134,19 @@ static void invalidate_fix(uint32_t now_ms)
     else follow.updated_ms = now_ms; /* 首个有效样本也不能早于失效事件。 */
 }
 
+/* 以首次观察到停稳的时刻为界。停车期间采集、之后才送到的定位或回中帧不能放行。 */
+static void check_wheel_stop(uint32_t now_ms)
+{
+    if (follow.waiting_for_wheels && !PatrolRuntime_FollowStopPending()) {
+        follow.waiting_for_wheels = 0U;
+        follow.valid = 0U;
+        follow.updated_ms = now_ms;
+    }
+}
+
 static void check_follow_input(const ChassisControl* c, uint32_t now_ms)
 {
+    check_wheel_stop(now_ms);
     if (follow.mode == T12_FOLLOW && (ChassisControl_CollisionBlocked(c) ||
         (follow.valid && (uint32_t)(now_ms - follow.updated_ms) >= PATROL_T12_FOLLOW_FIX_TIMEOUT_MS)))
         invalidate_fix(now_ms);
@@ -137,11 +157,12 @@ void PatrolPhyRemote_OnFollowFix(const PatrolFollowFix* fix, uint32_t received_m
 {
     const ChassisControl* c = RemoteService_State();
     if (!armed || follow.mode != T12_FOLLOW || !lease_valid(c, now_ms)) return;
+    check_wheel_stop(now_ms);
     if (!fix || ChassisControl_CollisionBlocked(c)) {
         invalidate_fix(now_ms);
         return;
     }
-    if ((int32_t)(received_ms - follow.updated_ms) <= 0 ||
+    if (follow.waiting_for_wheels || (int32_t)(received_ms - follow.updated_ms) <= 0 ||
         (uint32_t)(now_ms - received_ms) >= PATROL_T12_FOLLOW_FIX_TIMEOUT_MS) {
         check_follow_input(c, now_ms);
         return;
@@ -161,6 +182,14 @@ void PatrolPhyRemote_OnFollowFix(const PatrolFollowFix* fix, uint32_t received_m
     }
     follow.updated_ms = received_ms;
     follow.valid = 1U;
+    if (follow.target.request_stop) {
+        zero_drive(c, 1U, now_ms);
+        if (armed) {
+            follow.waiting_for_wheels = 1U;
+            PatrolRuntime_RequestFollowStop(now_ms);
+        }
+        return;
+    }
     /* 等待倒车、极近或倒车退出时保持轮角。跨方向跳变立即撤销旧请求，
      * 同方向的待换向请求不得重复清零，否则会重置 6 秒换向计时。 */
     const int rpm = follow.target.drive_rpm;
@@ -280,14 +309,15 @@ uint8_t PatrolPhyRemote_OnFrame(const PatrolCanFrame* frame, uint32_t received_m
             check_follow_input(c, now_ms);
             if (!armed) return 1U;
             if (follow.mode != T12_MANUAL) {
-                if (follow.mode == T12_WAIT_NEUTRAL && (int32_t)(received_ms - follow.updated_ms) > 0 &&
+                if (follow.mode == T12_WAIT_NEUTRAL && !follow.waiting_for_wheels &&
+                    (int32_t)(received_ms - follow.updated_ms) > 0 &&
                     rpm == 0 && angle == 0)
                     follow.mode = T12_MANUAL;
                 rpm = follow.target.drive_rpm;
                 /* 三组实测停车确认前保持已冻结的角度，下一次心跳再提交反向转角。 */
                 angle = follow.target.hold_angle || rpm * c->active_direction < 0 ?
                         c->target_steering_mdeg : follow.target.steering_mdeg;
-            }
+            } else if (rpm && follow.state.clearance_remaining) follow.manual_motion = 1U;
 #endif
             if (!RemoteService_ApplyLocal("renew", PATROL_PHY_REMOTE_SESSION,
                                           ++control_seq, PATROL_PHY_REMOTE_LEASE_MS, rpm, angle, now_ms)) {

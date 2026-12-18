@@ -4,6 +4,7 @@
 #include <string.h>
 #include "patrol_can_remote.h"
 #include "patrol_phy_remote.h"
+#include "patrol_runtime.h"
 #include "remote_service.h"
 #include "center_calibration.h"
 #include "patrol_config.h"
@@ -32,6 +33,10 @@ uint64_t ABoxMqttV4_IdempotencyProtectUntil(uint64_t e UNUSED)
 { assert(!"CAN2 must not require network replay cache"); return 0; }
 
 static uint32_t now;
+#if PATROL_T12_FOLLOW_ENABLED
+static uint8_t follow_stop_pending;
+static unsigned follow_stop_requests;
+#endif
 static uint8_t center_active, ota, reset_allowed, bus_off_active;
 uint8_t OtaService_IsBusy(void) { return ota; }
 uint8_t PatrolRuntimePort_CanBusOffActive(void) { return bus_off_active; }
@@ -100,6 +105,9 @@ static void healthy(void)
 static void init(void)
 {
     now=1000; center_active=ota=maintenance_busy=defer_fault_stop=bus_off_active=0; reset_allowed=1;
+#if PATROL_T12_FOLLOW_ENABLED
+    follow_stop_pending=0; follow_stop_requests=0;
+#endif
     memset(&config,0,sizeof(config)); config.calibrated=1;
     VehiclePowerOutput_Init(write_power); assert(VehiclePowerOutput_Set(1));
     RemoteService_SetDriveBrake(0);
@@ -172,7 +180,17 @@ static void joystick(int16_t throttle, int16_t steer)
 void test_a02_t12_bridge(uint32_t start);
 static const PatrolFollowFix far_left = {0.0f, 5.0f, 20.0f};
 static const PatrolFollowFix near_left = {0.0f, 1.10f, 20.0f};
+static const PatrolFollowFix extreme = {0,0.30f,-40};
 static unsigned held_targets;
+void PatrolRuntime_RequestFollowStop(uint32_t now_ms)
+{
+    assert(now_ms==now);
+    assert(!state()->target_rpm && !state()->requested_rpm && !state()->reversal_pending);
+    ++follow_stop_requests;
+    follow_stop_pending=1;
+}
+uint8_t PatrolRuntime_FollowStopPending(void) { return follow_stop_pending; }
+
 void PatrolRuntime_HoldRemoteTargets(void)
 {
     assert(state()->enable_request && !state()->target_rpm && !state()->requested_rpm);
@@ -216,11 +234,11 @@ static void reverse_follow_cases(void)
     ++now; PatrolPhyRemote_OnFollowFix(NULL,now,now);
     ++now; PatrolPhyRemote_OnFollowFix(&near_left,first,now); joystick(450,450);
     confirm_reverse(&near_left);
-    assert(state()->target_rpm==-375 && state()->target_steering_mdeg==12000);
+    assert(state()->target_rpm==-333 && state()->target_steering_mdeg==12000);
 
     const PatrolFollowFix near_right={0,0.85f,-30};
     ++now; PatrolPhyRemote_OnFollowFix(&near_right,now,now); joystick(450,450);
-    assert(state()->target_rpm==-625 && state()->target_steering_mdeg==-18000);
+    assert(state()->target_rpm==-667 && state()->target_steering_mdeg==-18000);
     now+=100; PatrolPhyRemote_Tick(now,1);
     assert(state()->enable_request && !state()->target_rpm && !state()->requested_rpm);
     confirm_reverse(&near_left);
@@ -229,7 +247,7 @@ static void reverse_follow_cases(void)
     assert(!state()->target_rpm && !state()->requested_rpm);
     const PatrolFollowFix slow={0,1.49f,20};
     confirm_reverse(&slow);
-    assert(state()->target_rpm==-125);
+    assert(state()->target_rpm==-333);
     ++now; switches(2,0); joystick(-450,450);
     assert(!state()->target_rpm && !state()->requested_rpm);
     ++now; joystick(0,0);
@@ -244,15 +262,15 @@ static void reverse_follow_cases(void)
     feedback.steering_actual_mdeg=-5600;
     RemoteService_UpdateFeedback(&feedback);
     confirm_reverse(&near_left);
-    assert(state()->reversal_pending && !state()->target_rpm && state()->requested_rpm==-375);
+    assert(state()->reversal_pending && !state()->target_rpm && state()->requested_rpm==-333);
     for (unsigned i=0; i<3; ++i) {
         now+=10; feedback.feedback_ms=now; RemoteService_UpdateFeedback(&feedback);
         joystick(450,-450); RemoteService_SafetyTick(now);
-        assert(state()->target_rpm==(i==2 ? -375 : 0));
+        assert(state()->target_rpm==(i==2 ? -333 : 0));
         assert(state()->target_steering_mdeg==-5600);
     }
     ++now; joystick(450,-450);
-    assert(state()->target_steering_mdeg==12000 && state()->target_rpm==-375);
+    assert(state()->target_steering_mdeg==12000 && state()->target_rpm==-333);
     const uint32_t deadline=state()->lease_deadline_ms;
     ++now; PatrolPhyRemote_OnFollowFix(&far_left,now,now);
     assert(!state()->target_rpm && !state()->requested_rpm && state()->lease_deadline_ms==deadline);
@@ -268,14 +286,13 @@ static void reverse_speed_cases(void)
     /* The first valid heartbeat applies each step, including jumps across multiple gears. */
     const PatrolFollowFix slow={0,1.49f,20};
     static const struct { float distance; int rpm; } samples[] = {
-        {1.34f,-250}, {1.19f,-375}, {1.04f,-500}, {0.89f,-625},
-        {0.74f,-750}, {0.59f,-875}, {0.44f,-1000},
-        {0.49f,-1000}, {0.50f,-875}, {0.65f,-750}, {0.80f,-625},
-        {0.95f,-500}, {1.10f,-375}, {1.25f,-250}, {1.39f,-250}, {1.40f,-125},
-        {0.31f,-1000}, {1.49f,-125}, {1.50f,0}
+        {1.10f,-333}, {1.09f,-667}, {0.70f,-667}, {0.69f,-1000},
+        {0.70f,-1000}, {0.74f,-1000}, {0.75f,-667},
+        {1.10f,-667}, {1.14f,-667}, {1.15f,-333},
+        {0.31f,-1000}, {1.49f,-333}, {1.50f,0}
     };
     init(); switches(2,2); confirm_reverse(&slow);
-    assert(state()->target_rpm==-125);
+    assert(state()->target_rpm==-333);
     for (unsigned i=0; i<sizeof(samples)/sizeof(samples[0]); ++i) {
         const PatrolFollowFix fix={0,samples[i].distance,20};
         now+=10; PatrolPhyRemote_OnFollowFix(&fix,now,now); joystick(450,-450);
@@ -285,7 +302,7 @@ static void reverse_speed_cases(void)
 
 static void reverse_proximity_cases(void)
 {
-    const PatrolFollowFix extreme={0,0.30f,-40}, guarded={0,0.34f,40}, clear={0,0.35f,20};
+    const PatrolFollowFix guarded={0,0.34f,40}, clear={0,0.35f,20};
     /* A timeout or explicit loss must not erase the 5 cm clearance requirement. */
     for (unsigned timeout=0; timeout<=1; ++timeout) {
         init(); switches(2,2); confirm_reverse(&near_left);
@@ -295,32 +312,119 @@ static void reverse_proximity_cases(void)
         uint32_t deadline=state()->lease_deadline_ms;
         unsigned held=held_targets;
         ++now; PatrolPhyRemote_OnFollowFix(&extreme,now,now);
+        assert(follow_stop_pending && follow_stop_requests==1);
         assert(held_targets>held && state()->lease_deadline_ms==deadline);
         assert(!state()->target_rpm && !state()->requested_rpm && state()->target_steering_mdeg==5600);
         ++now; joystick(450,450);
         assert(state()->target_steering_mdeg==5600 && !state()->target_rpm);
+        ++now; PatrolPhyRemote_OnFollowFix(&extreme,now,now);
+        assert(follow_stop_requests==1 && !state()->requested_rpm);
         if (timeout) {
             now+=100; PatrolPhyRemote_Tick(now,1);
         } else {
             ++now; PatrolPhyRemote_OnFollowFix(NULL,now,now);
         }
+        follow_stop_pending=0;
+        ++now; PatrolPhyRemote_Tick(now,1);
         for (unsigned i=0; i<3; ++i) {
             ++now; PatrolPhyRemote_OnFollowFix(&guarded,now,now); joystick(450,450);
             assert(!state()->requested_rpm && state()->target_steering_mdeg==5600);
         }
         confirm_reverse(&clear);
         assert(state()->target_rpm==-1000 && !state()->fault_latched && !state()->fault_pending);
+        assert(follow_stop_requests==1);
+        ++now; PatrolPhyRemote_OnFollowFix(&extreme,now,now);
+        assert(follow_stop_requests==2 && follow_stop_pending && !state()->target_rpm);
     }
 
     /* Extreme proximity cancels even an already pending forward-to-reverse transition. */
     init(); switches(2,2); fresh_follow(); confirm_reverse(&near_left);
     assert(state()->reversal_pending);
     ++now; PatrolPhyRemote_OnFollowFix(&extreme,now,now);
-    assert(!state()->requested_rpm && !state()->reversal_pending);
+    assert(follow_stop_pending && !state()->requested_rpm && !state()->reversal_pending);
     for (unsigned i=0; i<3; ++i) {
         now+=10; healthy(); RemoteService_SafetyTick(now);
         assert(!state()->target_rpm && state()->enable_request && !state()->fault_latched);
     }
+}
+
+static void follow_stop_handover(void)
+{
+    /* A pending stop must discard fixes up to and including its observed completion. */
+    enum { TICK_FIRST, FIX_FIRST, STICK_FIRST };
+    for (int first=TICK_FIRST; first<=STICK_FIRST; ++first) {
+        init(); switches(2,2); fresh_follow();
+        ++now; PatrolPhyRemote_OnFollowFix(&extreme,now,now);
+        assert(follow_stop_pending && !state()->target_rpm);
+        if (first==STICK_FIRST) {
+            ++now; switches(2,0);
+            ++now; switches(2,2);
+        }
+        for (unsigned i=0; i<3; ++i) {
+            now+=10; PatrolPhyRemote_OnFollowFix(&far_left,now,now); joystick(450,450);
+            assert(!state()->requested_rpm && !state()->target_rpm);
+        }
+        follow_stop_pending=0;
+        const uint32_t done=++now;
+        if (first==TICK_FIRST) PatrolPhyRemote_Tick(now,1);
+        if (first==FIX_FIRST) PatrolPhyRemote_OnFollowFix(&far_left,now,now);
+        if (first==STICK_FIRST) joystick(450,450);
+        ++now; PatrolPhyRemote_OnFollowFix(&far_left,done-1,now);
+        ++now; PatrolPhyRemote_OnFollowFix(&far_left,done,now);
+        joystick(450,450);
+        assert(!state()->requested_rpm && !state()->target_rpm);
+        for (unsigned i=1; i<=3; ++i) {
+            now+=10; PatrolPhyRemote_OnFollowFix(&far_left,now,now);
+            assert(!state()->requested_rpm);
+            joystick(450,450);
+            assert(state()->target_rpm==(i==3 ? 2000 : 0));
+        }
+    }
+
+    /* B low cannot grant a manual target or pre-qualify neutral before the stop completes. */
+    init(); switches(2,2); confirm_reverse(&near_left);
+    ++now; PatrolPhyRemote_OnFollowFix(&extreme,now,now);
+    ++now; switches(2,0);
+    ++now; joystick(0,0);
+    ++now; joystick(-225,180);
+    assert(follow_stop_pending && !state()->target_rpm && !state()->requested_rpm);
+    follow_stop_pending=0;
+    ++now; PatrolPhyRemote_Tick(now,1);
+    PatrolCanFrame neutral={PATROL_PHY_REMOTE_JOYSTICK_ID,8,{0}};
+    assert(PatrolPhyRemote_OnFrame(&neutral,now-1,now));
+    joystick(0,0); /* Same millisecond as the first observation of stopped wheels. */
+    ++now; joystick(-225,180);
+    assert(!state()->requested_rpm);
+    ++now; joystick(0,0);
+    ++now; joystick(-225,180);
+    assert(state()->target_rpm==-1000 && state()->target_steering_mdeg==10000);
+
+    /* Actual manual motion invalidates the original wheel stop. Restart its confirmation once. */
+    const PatrolFollowFix guarded={0,0.34f,40};
+    ++now; joystick(0,0); /* A zero target alone cannot prove that both wheels have stopped. */
+    ++now; switches(2,2);
+    ++now; PatrolPhyRemote_OnFollowFix(&extreme,now,now);
+    assert(follow_stop_requests==2 && follow_stop_pending);
+    for (unsigned i=0; i<3; ++i) {
+        ++now; PatrolPhyRemote_OnFollowFix(&near_left,now,now); joystick(-225,180);
+        assert(!state()->requested_rpm);
+    }
+    follow_stop_pending=0;
+    ++now; PatrolPhyRemote_Tick(now,1);
+
+    /* A neutral-only round trip preserves the stop and the 35 cm clearance requirement. */
+    ++now; switches(2,0);
+    ++now; joystick(0,0);
+    ++now; joystick(0,0);
+    ++now; switches(2,2);
+    ++now; PatrolPhyRemote_OnFollowFix(&extreme,now,now);
+    assert(follow_stop_requests==2 && !follow_stop_pending);
+    for (unsigned i=0; i<3; ++i) {
+        ++now; PatrolPhyRemote_OnFollowFix(&guarded,now,now); joystick(-225,180);
+        assert(!state()->requested_rpm);
+    }
+    confirm_reverse(&near_left);
+    assert(state()->target_rpm==-333 && follow_stop_requests==2);
 }
 
 static void follow_reversal_timeout(void)
@@ -489,6 +593,7 @@ static void physical_follow_cases(void)
     reverse_follow_cases();
     reverse_speed_cases();
     reverse_proximity_cases();
+    follow_stop_handover();
     follow_reversal_timeout();
     /* A+B together, or B first. B alone must never turn on power. */
     for (unsigned b_first=0; b_first<=1; ++b_first) {
@@ -576,7 +681,7 @@ static void physical_follow_cases(void)
     follow_collision_cases(CHASSIS_COLLISION_FRONT,&far_left);
     follow_collision_cases(CHASSIS_COLLISION_REAR,&near_left);
     follow_lease_cases(&far_left,2000);
-    follow_lease_cases(&near_left,-375);
+    follow_lease_cases(&near_left,-333);
 
     init(); switches(2,2); fresh_follow(); RemoteService_ExecutionFault();
     ++now; switches(2,2); PatrolPhyRemote_OnFollowFix(&far_left,now,now); joystick(450,450);

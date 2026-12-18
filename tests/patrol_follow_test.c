@@ -73,28 +73,29 @@ static PatrolFollowTarget start_reverse(PatrolFollowState* state, float z, float
 
 static void test_reverse_gears(void)
 {
+    static const int speeds[] = {0, -333, -667, -1000};
     /* Check all initial boundaries before any hysteresis, without rounding to dm. */
     for (int mm = 301; mm < 1500; ++mm) {
         PatrolFollowState s = {0};
-        int gear = 1 + (1499 - mm) / 150;
-        assert(start_reverse(&s, mm / 1000.0f, 0).drive_rpm == -125 * gear);
+        int gear = 1 + (1499 - mm) / 400;
+        assert(start_reverse(&s, mm / 1000.0f, 0).drive_rpm == speeds[gear]);
         assert(s.speed_stage == -gear);
     }
     PatrolFollowState s = {0};
-    assert(start_reverse(&s, 1.49f, 0).drive_rpm == -125);
-    for (int i = 1; i <= 7; ++i) {
-        const int boundary_mm = 1500 - i * 150;
-        const int slow = -125 * i;
+    assert(start_reverse(&s, 1.49f, 0).drive_rpm == -333);
+    for (int i = 1; i <= 2; ++i) {
+        const int boundary_mm = 1500 - i * 400;
+        const int slow = speeds[i];
         assert(update(&s, 0, boundary_mm / 1000.0f, 0).drive_rpm == slow);
         for (int offset = -1; offset < 50; ++offset)
-            assert(update(&s, 0, (boundary_mm + offset) / 1000.0f, 0).drive_rpm == slow - 125);
+            assert(update(&s, 0, (boundary_mm + offset) / 1000.0f, 0).drive_rpm == speeds[i+1]);
         assert(update(&s, 0, (boundary_mm + 50) / 1000.0f, 0).drive_rpm == slow);
-        assert(update(&s, 0, (boundary_mm - 1) / 1000.0f, 0).drive_rpm == slow - 125);
+        assert(update(&s, 0, (boundary_mm - 1) / 1000.0f, 0).drive_rpm == speeds[i+1]);
     }
-    /* No intermediate ramp on full-range changes. The eighth gear must survive a sign change. */
+    /* No intermediate ramp on full-range changes, including a steering sign change. */
     assert(update(&s, 0, .49f, -50).drive_rpm == -1000);
-    assert(s.speed_stage == -8 && s.level == -5);
-    assert(update(&s, 0, 1.40f, 50).drive_rpm == -125);
+    assert(s.speed_stage == -3 && s.level == -5);
+    assert(update(&s, 0, 1.40f, 50).drive_rpm == -333);
     assert(s.speed_stage == -1 && s.level == 5);
     assert(update(&s, .24f, .32f, 0).drive_rpm == -1000);
     const PatrolFollowFix close = {0, .4f, 20};
@@ -106,7 +107,7 @@ static void test_reverse_gears(void)
     assert(update(&s, 0, 2.20f, 0).drive_rpm == 100);
     assert(!update(&s, 0, .75f, 0).drive_rpm);
     assert(!update(&s, 0, 1.50f, 0).drive_rpm);
-    assert(start_reverse(&s, 1.25f, 0).drive_rpm == -250);
+    assert(start_reverse(&s, 1.25f, 0).drive_rpm == -333);
 }
 
 static void test_reverse_steering(void)
@@ -123,7 +124,7 @@ static void test_reverse_steering(void)
             assert(update(&s, 0, 1.2f, side*(a-2.01f)).steering_mdeg == angle-side*6000);
         }
         PatrolFollowTarget t = update(&s, 0, 1.2f, side * 90);
-        assert(t.steering_mdeg == side * 30000 && t.drive_rpm == -250);
+        assert(t.steering_mdeg == side * 30000 && t.drive_rpm == -333);
         assert(!update(&s, 0, 1.2f, -side * 9).steering_mdeg);
         assert(update(&s, 0, 1.2f, side * 50).steering_mdeg == side * 30000);
         assert(!update(&s, 0, 3.0f, -side * 9).steering_mdeg);
@@ -136,8 +137,11 @@ static void test_proximity(void)
     PatrolFollowTarget t = start_reverse(&s, .3001f, 50);
     assert(t.drive_rpm == -1000);
     t = update(&s, 0, .30f, -45);
-    assert(t.hold_angle && !t.drive_rpm);
-    for (int i = 0; i < 4; ++i) assert(update(&s, 0, .3001f, 50).hold_angle);
+    assert(t.hold_angle && !t.drive_rpm && t.request_stop);
+    for (int i = 0; i < 4; ++i) {
+        t = update(&s, 0, i & 1 ? .3001f : .29f, 50);
+        assert(t.hold_angle && !t.request_stop && !t.drive_rpm);
+    }
     assert(update(&s, 0, .35f, 50).hold_angle);
     assert(update(&s, 0, .70f, 50).hold_angle);
     assert(update(&s, 0, .3499f, 50).hold_angle);
@@ -150,7 +154,7 @@ static void test_proximity(void)
     assert(update(&s, 0, 0, 0).hold_angle);
     assert(update(&s, 0, 1.8f, 0).hold_angle);
     assert(update(&s, 0, 2.4f, 0).hold_angle);
-    assert(start_reverse(&s, 1.0f, 10).drive_rpm == -500);
+    assert(start_reverse(&s, 1.0f, 10).drive_rpm == -667);
     assert(update(&s, 0, .29f, 0).hold_angle);
     for (int i = 0; i < 2; ++i) assert(update(&s, 0, 3, 0).hold_angle);
     assert(update(&s, 0, 3, 0).drive_rpm == 500);

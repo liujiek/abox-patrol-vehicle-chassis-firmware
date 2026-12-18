@@ -7,8 +7,7 @@ enum {
     FOLLOW_STEP_MDEG = 6000,
     FOLLOW_STOP_DM = 20,
     FOLLOW_START_DM = 22,
-    FOLLOW_FULL_DM = 40,
-    REVERSE_STEP_RPM = 125
+    FOLLOW_FULL_DM = 40
 };
 
 _Static_assert(FOLLOW_LEVELS * FOLLOW_STEP_MDEG <= CHASSIS_MAX_STEERING_MDEG,
@@ -30,24 +29,12 @@ static int8_t steering_level(float azimuth, int8_t previous)
     return (int8_t)(sign * level);
 }
 
-/* 直接比较未舍入的米值。每 15 cm 一档，远离时多走 5 cm 才降档。
- * 显式列出两侧阈值，避免浮点累加改变边界。一次定位可跨多档。 */
+/* 初选每 40 cm 一档，远离时多走 5 cm 才降档。直接比较未舍入的距离。 */
 static int reverse_gear(float distance, int previous)
 {
-    static const struct { float enter_m, leave_m; } thresholds[] = {
-        {1.35f, 1.40f}, {1.20f, 1.25f}, {1.05f, 1.10f}, {0.90f, 0.95f},
-        {0.75f, 0.80f}, {0.60f, 0.65f}, {0.45f, 0.50f}
-    };
-    enum { GEARS = 1 + sizeof(thresholds) / sizeof(thresholds[0]) };
-    _Static_assert(GEARS <= 8 && GEARS * REVERSE_STEP_RPM == 1000,
-                   "Reverse gears must fit signed speed_stage and peak at 1000 rpm");
-    int gear = 1;
-    while (gear < GEARS) {
-        const float limit = previous > gear ? thresholds[gear - 1].leave_m : thresholds[gear - 1].enter_m;
-        if (distance >= limit) break;
-        ++gear;
-    }
-    return gear;
+    if (distance >= (previous >= 2 ? 1.15f : 1.10f)) return 1;
+    if (distance >= (previous >= 3 ? 0.75f : 0.70f)) return 2;
+    return 3;
 }
 
 static void hold(PatrolFollowState* state, PatrolFollowTarget* target)
@@ -69,8 +56,9 @@ uint8_t PatrolFollow_Update(PatrolFollowState* state, const PatrolFollowFix* fix
     const float distance = sqrtf(fix->x_m * fix->x_m + fix->z_m * fix->z_m);
     if (!isfinite(distance)) goto invalid;
 
-    /* 极近保护优先于最高倒档。不锁故障，恢复和倒车确认可使用同一批新配对。 */
+    /* 会话层在双轮停稳前暂停送入定位。恢复和倒车确认可使用同一批停稳后新配对。 */
     if (distance <= 0.30f || (state->clearance_remaining && distance < 0.35f)) {
+        target->request_stop = !state->clearance_remaining;
         state->clearance_remaining = PATROL_FOLLOW_CONFIRMATIONS;
         state->reverse_samples = 0U;
         hold(state, target);
@@ -90,8 +78,9 @@ uint8_t PatrolFollow_Update(PatrolFollowState* state, const PatrolFollowFix* fix
     target->steering_mdeg = state->level * FOLLOW_STEP_MDEG;
 
     if (reverse) {
+        static const int16_t reverse_rpm[] = {333, 667, 1000};
         const int gear = reverse_gear(distance, -state->speed_stage);
-        const int rpm = gear * REVERSE_STEP_RPM;
+        const int rpm = reverse_rpm[gear - 1];
         state->speed_stage = (int8_t)-gear;
         target->drive_rpm = (int16_t)-(rpm > max_rpm ? max_rpm : rpm);
         return 1U;

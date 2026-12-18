@@ -16,7 +16,7 @@ enum { PATROL_FOLLOW_CONFIRMATIONS = 3 };
 typedef struct {
     /* 两个有符号档位和两个计数器共占两字节，保持 V3 遥控状态的 RAM 预算。 */
     int8_t level : 4;       /* 车轮方向，左 -5..-1，直行 0，右 1..5 */
-    int8_t speed_stage : 4; /* 前进 1，停车 0，后退 -1..-8 */
+    int8_t speed_stage : 4; /* 前进 1，停车 0，后退 -1..-3 */
     uint8_t reverse_samples : 4;
     uint8_t clearance_remaining : 4; /* 极近停车后还需连续确认的有效距离样本数 */
 } PatrolFollowState;
@@ -25,6 +25,7 @@ typedef struct {
     int32_t steering_mdeg;
     int16_t drive_rpm; /* 外轮基准，左右差速由 BenchDrive 根据实测转角执行。 */
     uint8_t hold_angle; /* 撤销待发转角并保持实测位置。 */
+    uint8_t request_stop; /* 首次进入极近保护时请求一次双轮停稳确认。 */
 } PatrolFollowTarget;
 
 /* 每个新配对只调用一次。失败时仅保留极近保护，调用方须撤销运动。定位不能延长遥控租约。 */

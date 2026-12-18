@@ -35,6 +35,11 @@ uint8_t BenchDrive_StopZeroReady(const BenchDrive* b);
 // 防撞停车：完成在途事务后优先写左右零速，三对新鲜低速反馈确认；保持 Operation Enabled，不进入 STOPPING。
 void BenchDrive_CollisionHold(BenchDrive* b, uint32_t now);
 uint8_t BenchDrive_CollisionStopped(const BenchDrive* b);
+#if PATROL_T12_FOLLOW_ENABLED
+// 极近停车沿用双零写入和独立反馈确认。等待使能期间不覆盖准备期限，完成时保留行驶方向。
+uint8_t BenchDrive_BeginFollowStop(BenchDrive* b, uint32_t now);
+uint8_t BenchDrive_FollowStopping(const BenchDrive* b);
+#endif
 // 推进行走目标、事务超时和换向停车状态。反向前明确写双轮零速，只有零速 ACK 之后且比上一对更新的左右反馈才参与三次低速确认；事务、准备、停车超时分别受限。
 void BenchDrive_Tick(BenchDrive* b, uint32_t now, uint8_t requested, uint8_t safe,
     int16_t rpm, int32_t left, int32_t right, uint32_t left_ms, uint32_t right_ms);
