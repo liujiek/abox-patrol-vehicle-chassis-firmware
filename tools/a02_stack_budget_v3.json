@@ -1,0 +1,9 @@
+{
+  "stack_bytes": 1024,
+  "reserve_bytes": 256,
+  "chains": {
+    "a02_parse": ["Patrol_DiagTask", "PatrolA02Port_Poll", "PatrolA02_Feed", "PatrolA02_Expire"],
+    "a02_arm": ["Patrol_DiagTask", "PatrolA02Port_Poll", "ABoxUart_StartRx", "ABoxDmaResource_Claim", "ABoxCritical_Enter"],
+    "a02_time": ["Patrol_DiagTask", "PatrolA02Port_Poll", "ABox_PortGetTickMs", "tick", "ABoxGdMonotonic_GetMs"]
+  }
+}

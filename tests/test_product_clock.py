@@ -66,7 +66,8 @@ class ProductClockTests(unittest.TestCase):
                     board_sources.append(PLATFORM / "hardware/boards/abox_v3/board_uart_v3.c")
                     board_includes.extend([ROOT / "tests/gd32_uart_stub", ROOT / "app/Core/User/board/gd32"])
                 self.compile_and_run(board_sources, board_includes, definitions + (
-                    "ABOX_F105_UART_REGISTER_MODEL", "ABOX_UART_ENABLED_MASK=0x11U",
+                    "ABOX_F105_UART_REGISTER_MODEL",
+                    "ABOX_UART_ENABLED_MASK=0x19U" if board == "v3" else "ABOX_UART_ENABLED_MASK=0x11U",
                     "ABOX_SERIAL_TRANSACTION_CHUNK_SIZE=32U", "ABOX_SERIAL_TRANSACTION_SLOTS=3U"))
 
     def test_v3_encoder_rejects_competing_uart5_logs(self):

@@ -43,6 +43,11 @@ set(PATROL_PRODUCT_SOURCES
     ${CMAKE_SOURCE_DIR}/../shared/boot_state_compat.c
     ${CMAKE_SOURCE_DIR}/../shared/fault_mailbox_compat.c
 )
+if(ABOX_HARDWARE STREQUAL "gd32f105_ec800_v3")
+    list(APPEND PATROL_PRODUCT_SOURCES
+        Core/User/motion/src/patrol_a02.c
+        Core/User/board/src/patrol_a02_port.c)
+endif()
 target_sources(${CMAKE_PROJECT_NAME} PRIVATE ${PATROL_PRODUCT_SOURCES})
 
 # Public interfaces may be used by other product modules and generated entry points.

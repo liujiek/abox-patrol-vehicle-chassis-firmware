@@ -7,6 +7,9 @@
 #include "patrol_can_config.h"
 #include "patrol_can_remote.h"
 #include "patrol_phy_remote.h"
+#ifdef ABOX_BOARD_V3
+#include "patrol_a02_port.h"
+#endif
 
 #include <string.h>
 
@@ -596,15 +599,23 @@ static void Patrol_RemoteTask(void *argument)
     }
 }
 
-// 周期输出产品诊断日志。仅在相应诊断配置允许时运行，不在此修改运动控制许可。
+// V3 的 UART5 专用于编码器，复用空闲诊断任务接收 A02，不提交运动目标。
 static void Patrol_DiagTask(void *argument)
 {
     (void)argument;
+#ifdef ABOX_BOARD_V3
+    PatrolA02Receiver receiver = {0};
+    for (;;) {
+        PatrolA02Port_Poll(&receiver);
+        vTaskDelay(pdMS_TO_TICKS(1U));
+    }
+#else
     for (;;)
     {
         AppLog_DebugTask();
         vTaskDelay(pdMS_TO_TICKS(100U));
     }
+#endif
 }
 
 // 周期刷新独立看门狗并执行可选故障注入。故障测试路径按编译开关决定是否故意停止喂狗，正常路径维持主控存活监督。
