@@ -16,6 +16,9 @@ typedef struct {
     uint8_t failed : 1;
     uint8_t have_pair : 1;
     uint8_t pair_ready : 1;
+#if PATROL_T12_FOLLOW_ENABLED
+    uint8_t follow_owned : 1; /* 受 T12 会话约束，不能沿用本地回中的无租约例外。 */
+#endif
     uint8_t centered_samples;
 } PatrolAutoCenter;
 

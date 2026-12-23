@@ -20,6 +20,9 @@
 /* 调用方持有控制临界区，仅提交配对的定位结果。NULL 表示定位失效。
  * received_ms 是采集时间。定位不得自行开电、取得会话或延长 T12 租约。 */
 void PatrolPhyRemote_OnFollowFix(const PatrolFollowFix* fix, uint32_t received_ms, uint32_t now_ms);
+/* 运行层在控制锁内核对请求并通知到位。 */
+uint8_t PatrolPhyRemote_FollowCenterRequested(uint32_t now_ms);
+void PatrolPhyRemote_FollowCentered(uint32_t now_ms);
 #endif
 
 /* Physical T12 handset receiver on CAN2 (A8/A9). The steering/drive

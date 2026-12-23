@@ -190,6 +190,12 @@ void PatrolRuntime_RequestFollowStop(uint32_t now_ms)
     follow_stop_pending=1;
 }
 uint8_t PatrolRuntime_FollowStopPending(void) { return follow_stop_pending; }
+uint8_t PatrolRuntime_BeginFollowCenter(uint32_t now_ms)
+{
+    assert(!follow_stop_pending && PatrolPhyRemote_FollowCenterRequested(now_ms));
+    assert(!state()->target_rpm && !state()->requested_rpm);
+    return 1U;
+}
 
 void PatrolRuntime_HoldRemoteTargets(void)
 {
@@ -586,8 +592,39 @@ static void follow_lease_cases(const PatrolFollowFix* fix, int expected_rpm)
     }
 }
 
+static void follow_angle_cases(void)
+{
+    const PatrolFollowFix outside = {0, 3, -86};
+    init(); switches(2,2); fresh_follow();
+    confirm_reverse(&near_left);
+    assert(state()->reversal_pending);
+    const uint32_t deadline=state()->lease_deadline_ms;
+    ++now; PatrolPhyRemote_OnFollowFix(&outside,now,now);
+    assert(!state()->reversal_pending && !state()->requested_rpm && !state()->target_rpm);
+    assert(follow_stop_requests==1 && state()->lease_deadline_ms==deadline);
+    for (unsigned i=0; i<5; ++i) {
+        now+=10; PatrolPhyRemote_OnFollowFix(&far_left,now,now); joystick(450,450);
+        assert(!state()->target_rpm && !PatrolPhyRemote_FollowCenterRequested(now));
+    }
+    follow_stop_pending=0;
+    ++now; joystick(450,450);
+    assert(PatrolPhyRemote_FollowCenterRequested(now) && !state()->target_steering_mdeg);
+    ++now; PatrolPhyRemote_FollowCentered(now);
+    PatrolPhyRemote_OnFollowFix(&far_left,now,now); joystick(450,450);
+    assert(!state()->target_rpm);
+    ++now; PatrolPhyRemote_OnFollowFix(&outside,now,now); joystick(450,450);
+    assert(follow_stop_requests==1 && !state()->target_rpm && !state()->target_steering_mdeg);
+    fresh_follow();
+    ++now; switches(2,0);
+    ++now; joystick(0,0);
+    ++now; PatrolPhyRemote_OnFollowFix(&outside,now,now); joystick(225,180);
+    assert(state()->target_rpm==1000 && state()->target_steering_mdeg==10000);
+    assert(follow_stop_requests==1);
+}
+
 static void physical_follow_cases(void)
 {
+    follow_angle_cases();
     invalid_b_cases();
     follow_stop_without_joystick();
     reverse_follow_cases();

@@ -56,6 +56,21 @@ uint8_t PatrolFollow_Update(PatrolFollowState* state, const PatrolFollowFix* fix
     const float distance = sqrtf(fix->x_m * fix->x_m + fix->z_m * fix->z_m);
     if (!isfinite(distance)) goto invalid;
 
+    /* 用限幅前的原始方位角。停车和回中完成前，不因定位短暂回到范围内而重新起步。 */
+    if (fabsf(fix->azimuth_deg) > PATROL_FOLLOW_LIMIT_DEG ||
+        state->angle_stop == PATROL_FOLLOW_CENTERING) {
+        if (state->angle_stop == PATROL_FOLLOW_TRACKING) {
+            state->angle_stop = PATROL_FOLLOW_CENTERING;
+            target->request_stop = 1U;
+        }
+        if (distance <= 0.30f || state->clearance_remaining)
+            state->clearance_remaining = PATROL_FOLLOW_CONFIRMATIONS;
+        state->reverse_samples = 0U;
+        hold(state, target);
+        return 1U;
+    }
+    state->angle_stop = PATROL_FOLLOW_TRACKING;
+
     /* 会话层在双轮停稳前暂停送入定位。恢复和倒车确认可使用同一批停稳后新配对。 */
     if (distance <= 0.30f || (state->clearance_remaining && distance < 0.35f)) {
         target->request_stop = !state->clearance_remaining;

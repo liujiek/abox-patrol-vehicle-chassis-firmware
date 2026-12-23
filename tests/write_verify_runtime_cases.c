@@ -621,6 +621,177 @@ static void test_follow_differential(void)
     puts("PASS follow: forward and three reverse speeds, both turns with 90%/65% inner wheel");
 }
 
+// 比较原始方位角，边界仍可行驶。超界先保角停车，再由双角反馈确认回中。
+static void test_follow_bearing_limit(int sign, uint8_t mismatch)
+{
+    const PatrolFollowFix edge = {sign * 2.989f, 0.261f, sign * 85.0f};
+    const PatrolFollowFix outside = {sign * 2.993f, 0.209f, sign * 86.0f};
+    const int32_t coasting[] = {20, -21}, stopped[] = {20, -20};
+    const ChassisControl* c = RemoteService_State();
+    const PatrolDiagnostics* d = &g_motion.diagnostics;
+    fixture();
+    follow_start();
+    /* 10° 电机角与 12° 编码器角恰好允许启动。再多一个编码器计数则必须拒绝。 */
+    measured_position = 27108;
+    encoder_count = 663U + mismatch;
+    for (uint32_t t = 1010U; t <= 2000U; t += 10U) {
+        if (t % 20U == 10U) follow_sample(t, &edge);
+        tick(t);
+    }
+    assert(c->feedback.steering_actual_mdeg == 10000 && c->target_steering_mdeg == -sign * 30000);
+    assert(c->target_rpm == 1000 && wheel[0] == 1000 && wheel[1] == -900);
+    const unsigned left_zero = writes(2U, 0x60FFU, 0), right_zero = writes(2U, 0x68FFU, 0);
+    const unsigned center_writes = writes(1U, 0x607AU, 0);
+    uint32_t left_ms = 0U, right_ms = 0U;
+    unsigned pairs = 0U;
+    measured_rpm = coasting;
+    /* 不发 0x10B，定位自身必须先撤销行走。 */
+    mock_now = 2010U;
+    PatrolPhyRemote_OnFollowFix(&outside, mock_now, mock_now);
+    assert(!c->requested_rpm && !c->target_rpm && c->target_steering_mdeg == 10000);
+    for (uint32_t t = 2010U; t <= 3100U; t += 10U) {
+        if (t == 2410U) measured_rpm = stopped;
+        /* 负角用例在滑行期间就返回 85°，不能提前恢复运动。 */
+        if (t > 2010U && t % 20U == 10U)
+            follow_sample(t, sign < 0 && t >= 2210U ? &edge : &outside);
+        /* 只数双零写入应答后、当前 Tick 可见的左右两路新反馈。 */
+        if (left_ms && pairs < 3U && d->left_rpm_ms > left_ms && d->right_rpm_ms > right_ms) {
+            left_ms = d->left_rpm_ms;
+            right_ms = d->right_rpm_ms;
+            pairs = abs(d->left_actual_rpm) <= 20 && abs(d->right_actual_rpm) <= 20 ? pairs + 1U : 0U;
+        }
+        tick(t);
+        if (!left_ms && !wheel[0] && !wheel[1]) {
+            assert(writes(2U, 0x60FFU, 0) == left_zero + 1U && writes(2U, 0x68FFU, 0) == right_zero + 1U);
+            left_ms = right_ms = t + 1U;
+        }
+        assert(!c->requested_rpm && !c->target_rpm && !c->reversal_pending);
+        if (left_ms) assert(!wheel[0] && !wheel[1]);
+        if (pairs < 3U) {
+            assert(!c->fault_pending && !c->fault_latched && !g_motion.auto_center.moving);
+            assert(g_motion.bench.desired == measured_position && writes(1U, 0x607AU, 0) == center_writes);
+        }
+    }
+    assert(pairs == 3U);
+    if (mismatch) {
+        assert(c->fault_latched && c->stop_reason == CHASSIS_STOP_ANGLE_MISMATCH);
+        assert(!mock_power && !enabled[0] && !enabled[1] && writes(1U, 0x607AU, 0) == center_writes);
+        puts("PASS follow: bearing stop rejects auto-center above 2 degrees");
+        return;
+    }
+    assert(PatrolRuntime_AutoCenterActive() && g_motion.auto_center.moving);
+    assert(writes(1U, 0x607AU, 0) > center_writes && triggers && !trigger_targets[triggers-1U]);
+    /* 电机角每 40 ms 一组，中间单刷编码器不能重复计数。第 3 组编码器略超 1°，必须重新累计。 */
+    const PatrolCanFrame center = {0x281U, 4, {0}};
+    measured_position = 0;
+    for (uint32_t t = 3110U; t <= 3700U; t += 10U) {
+        if (t % 20U == 10U) follow_sample(t, sign < 0 && t < 3320U ? &edge : &outside);
+        if (t % 40U == 0U) PatrolRuntime_OnCanFrame(&center, t);
+        encoder_count = t >= 3200U && t < 3240U ? 56U : 55U;
+        tick(t);
+        assert(c->enable_request && enabled[0] && enabled[1] && !c->fault_latched && !c->fault_pending);
+        assert(!c->requested_rpm && !c->target_rpm && !wheel[0] && !wheel[1]);
+        assert(!c->target_steering_mdeg && !g_motion.bench.desired);
+        if (t < 3320U) assert(PatrolRuntime_AutoCenterActive());
+    }
+    assert(!PatrolRuntime_AutoCenterActive() && !target && !trigger_targets[triggers-1U]);
+    for (uint32_t t = 3710U; t <= 4100U; t += 10U) {
+        if (t % 20U == 10U) follow_sample(t, &edge);
+        tick(t);
+    }
+    assert(c->target_steering_mdeg == -sign * 30000 && c->target_rpm == 1000);
+    assert(wheel[0] == 1000 && wheel[1] == -1000 && !c->fault_latched);
+    printf("PASS follow: %d degrees, stopped pairs, center confirmation, hold and recovery\n", sign * 86);
+}
+
+// 倒车已申请但尚未放行时越界。先从 10° 回到 5°，便于区分保持当前角和回跳原始角。
+static void follow_bearing_midway(void)
+{
+    const PatrolFollowFix reverse = {0, 1, 0}, outside = {0.996f, 0.087f, 85.01f};
+    const ChassisControl* c = RemoteService_State();
+    fixture();
+    g_motion.diagnostics.steering_position_count = measured_position = 27108;
+    g_motion.diagnostics.encoder_count = encoder_count = 552U;
+    PatrolRuntime_UpdateFeedback(mock_now);
+    follow_start();
+    for (uint32_t t = 1010U; t <= 1050U; t += 10U) {
+        if (t % 20U == 10U) follow_sample(t, &reverse);
+        tick(t);
+    }
+    assert(c->reversal_pending && c->requested_rpm < 0 && !c->target_rpm);
+    mock_now = 1060U;
+    PatrolPhyRemote_OnFollowFix(&outside, mock_now, mock_now);
+    assert(!c->reversal_pending && !c->requested_rpm && !c->target_rpm);
+    for (uint32_t t = 1060U; t <= 2000U; t += 10U) {
+        if (t == 1810U) { measured_position = 13554; encoder_count = 276U; }
+        if (t % 20U == 10U) follow_sample(t, &outside);
+        tick(t);
+        assert(!c->requested_rpm && !c->target_rpm && wheel[0] >= 0 && wheel[1] <= 0);
+    }
+    assert(PatrolRuntime_AutoCenterActive() && triggers && !trigger_targets[triggers-1U]);
+    assert(c->feedback.steering_actual_mdeg == 5000);
+}
+
+static void test_follow_bearing_interrupt(uint8_t manual)
+{
+    follow_bearing_midway();
+    const ChassisControl* c = RemoteService_State();
+    for (uint32_t t = 2010U; t <= 2400U; t += 10U) {
+        mock_now = t;
+        if (manual) handset(2U, 90U, 225U); /* 摇杆未回中，不能直接接管。 */
+        else follow_sample(t, NULL);
+        tick(t);
+        assert(!PatrolRuntime_AutoCenterActive() && c->target_steering_mdeg == 5000);
+        assert(!c->target_rpm && !wheel[0] && !wheel[1] && !c->fault_pending && !c->fault_latched);
+    }
+    assert(enabled[0] && enabled[1] && trigger_targets[triggers-1U] == measured_position);
+    printf("PASS follow: bearing cancels reverse, %s holds measured steering\n", manual ? "B off" : "invalid fix");
+}
+
+// 回中时单轮再次滑动须重新停稳。短暂定位丢失后即使标签回到正前方，也要先完成回中。
+static void test_follow_bearing_resume(uint8_t rolling)
+{
+    const PatrolFollowFix forward = {0, 3.0f, 0}, outside = {2.993f, 0.209f, 86};
+    const int32_t coasting[] = {20, -21}, stopped[] = {20, -20};
+    follow_bearing_midway();
+    const ChassisControl* c = RemoteService_State();
+    const PatrolDiagnostics* d = &g_motion.diagnostics;
+    const unsigned left_zero = writes(2U, 0x60FFU, 0), right_zero = writes(2U, 0x68FFU, 0);
+    uint32_t left_ms = 0U, right_ms = 0U;
+    unsigned pairs = 0U;
+    for (uint32_t t = 2010U; t <= 3100U; t += 10U) {
+        if (rolling) measured_rpm = t < 2410U ? coasting : stopped;
+        if (t % 20U == 10U) follow_sample(t, rolling ? &outside : t == 2010U ? NULL : &forward);
+        if (left_ms && pairs < 3U && d->left_rpm_ms > left_ms && d->right_rpm_ms > right_ms) {
+            left_ms = d->left_rpm_ms;
+            right_ms = d->right_rpm_ms;
+            pairs = abs(d->left_actual_rpm) <= 20 && abs(d->right_actual_rpm) <= 20 ? pairs + 1U : 0U;
+        }
+        tick(t);
+        assert(!c->requested_rpm && !c->target_rpm && !wheel[0] && !wheel[1]);
+        assert(!c->fault_pending && !c->fault_latched && c->enable_request);
+        assert(!g_motion.bench.desired || g_motion.bench.desired == measured_position);
+        if (rolling && !left_ms && writes(2U, 0x68FFU, 0) > right_zero) {
+            assert(writes(2U, 0x60FFU, 0) > left_zero);
+            left_ms = right_ms = t + 1U;
+        }
+        if (rolling && t >= 2210U && pairs < 3U)
+            assert(g_motion.bench.desired == measured_position && target == measured_position);
+    }
+    assert(!rolling || pairs == 3U);
+    assert(PatrolRuntime_AutoCenterActive() && !g_motion.bench.desired && !target);
+    measured_rpm = wheel;
+    measured_position = encoder_count = 0U;
+    for (uint32_t t = 3110U; t <= 3700U; t += 10U) {
+        if (t % 20U == 10U) follow_sample(t, &forward);
+        tick(t);
+        if (PatrolRuntime_AutoCenterActive()) assert(!c->requested_rpm && !wheel[0] && !wheel[1]);
+    }
+    assert(!PatrolRuntime_AutoCenterActive() && wheel[0] == 1000 && wheel[1] == -1000);
+    printf("PASS follow: %s requires re-centering before fresh forward motion\n",
+           rolling ? "21 rpm during return" : "transient invalid fix");
+}
+
 // 倒车同向跨档直接更新。两条 SDO 可以分开发送，过程中任一轮都不能经过软件插入的中间转速。
 static void test_follow_reverse_steps(void)
 {
@@ -1267,6 +1438,13 @@ int main(void)
     test_differential_half_pair_proof(1U);
 #if PATROL_T12_FOLLOW_ENABLED
     test_follow_differential();
+    test_follow_bearing_limit(1, 0U);
+    test_follow_bearing_limit(-1, 0U);
+    test_follow_bearing_limit(1, 1U);
+    test_follow_bearing_interrupt(0U);
+    test_follow_bearing_interrupt(1U);
+    test_follow_bearing_resume(1U);
+    test_follow_bearing_resume(0U);
     test_follow_reverse_steps();
     test_follow_proximity_stop();
     test_follow_proximity_feedback(0U);

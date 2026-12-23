@@ -27,9 +27,11 @@ uint8_t PatrolRuntime_MaintenanceReady(void);
 #if PATROL_T12_FOLLOW_ENABLED
 // 调用方持锁且已提交 T12 零速保持。取消切换前尚未发出的运动，不中断在途核验。
 void PatrolRuntime_HoldRemoteTargets(void);
-// 极近停车由行走执行器完成。调用方持有控制临界区，切换 B 或定位断流均不能解除等待。
+// 极近或超角停车由行走执行器完成。调用方持有控制临界区，切换 B 或定位断流均不能解除等待。
 void PatrolRuntime_RequestFollowStop(uint32_t now_ms);
 uint8_t PatrolRuntime_FollowStopPending(void);
+// 停稳后仅由有效的 T12 心跳申请。返回真才可提交回中目标。
+uint8_t PatrolRuntime_BeginFollowCenter(uint32_t now_ms);
 #endif
 // 执行一次运动运行层的非阻塞调度。仲裁遥控、标定和回中，推进双执行器并处理切电、故障存储与 CAN 请求；发送前再次检查会话和租约，防止选帧后授权被撤销。
 void PatrolRuntime_Tick(void);

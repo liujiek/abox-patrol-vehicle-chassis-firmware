@@ -100,6 +100,14 @@ if 'PatrolA02Port_Poll' in frames:
     chains['follow calculation'] = (safety_capacity, sample + ['PatrolFollow_Update'])
     chains['follow stop during enable'] = (canopen_capacity, ['Patrol_CanopenTask',
         'PatrolRuntime_Tick', 'BenchDrive_BeginFollowStop'])
+    for reason in ('fault capture', 'fault transmit', 'stop log'):
+        tail = chains[f'centering boundary {reason}'][1][2:]
+        chains[f'follow center {reason}'] = (rx_capacity, ['Patrol_CanRxTask',
+            'PatrolPhyRemote_OnFrame', 'PatrolRuntime_BeginFollowCenter', *tail])
+    chains['follow center authorization'] = (canopen_capacity, ['Patrol_CanopenTask',
+        'PatrolRuntime_Tick', 'PatrolPhyRemote_FollowCenterRequested',
+        *(['lease_valid'] if 'lease_valid' in frames else []), 'ChassisControl_SafetyReady',
+        'ChassisControl_SafetyReason', 'ChassisControl_RuntimeSafetyReason'])
     hold = [name for name in ('check_follow_input', 'invalidate_fix', 'hold_mode', 'zero_drive')
             if name in frames]
     fault = chains['fault transmit from CAN2'][1][2:]

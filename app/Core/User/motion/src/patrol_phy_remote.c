@@ -1,6 +1,7 @@
 #include "patrol_phy_remote.h"
 
 #include <string.h>
+#include <math.h>
 
 #include "center_calibration.h"
 #include "patrol_runtime.h"
@@ -101,10 +102,14 @@ static void zero_drive(const ChassisControl* c, uint8_t hold_angle, uint32_t now
 static void hold_mode(T12Mode mode, uint32_t now_ms)
 {
     /* 切换 B 或断流会丢弃定位计数，但不能解除停车和 35 cm 回差。 */
+    if (PatrolRuntime_FollowStopPending()) follow.waiting_for_wheels = 1U;
     follow.mode = mode;
     follow.valid = 0U;
     follow.updated_ms = now_ms;
     follow.state = (PatrolFollowState){
+        /* 断流先保角，恢复定位后仍须完成回中。切到手动则撤销回中。 */
+        .angle_stop = mode == T12_FOLLOW && follow.state.angle_stop == PATROL_FOLLOW_CENTERING ?
+            PATROL_FOLLOW_CENTERING : PATROL_FOLLOW_TRACKING,
         .clearance_remaining = follow.state.clearance_remaining ? PATROL_FOLLOW_CONFIRMATIONS : 0U
     };
     follow.target = (PatrolFollowTarget){.hold_angle = 1U};
@@ -139,9 +144,26 @@ static void check_wheel_stop(uint32_t now_ms)
 {
     if (follow.waiting_for_wheels && !PatrolRuntime_FollowStopPending()) {
         follow.waiting_for_wheels = 0U;
+        /* 超角期间只允许回中，不会用停车前的定位恢复行走。 */
+        if (follow.state.angle_stop == PATROL_FOLLOW_CENTERING) return;
         follow.valid = 0U;
         follow.updated_ms = now_ms;
     }
+}
+
+uint8_t PatrolPhyRemote_FollowCenterRequested(uint32_t now_ms)
+{
+    return armed && follow.mode == T12_FOLLOW && follow.valid && !follow.waiting_for_wheels &&
+        follow.state.angle_stop == PATROL_FOLLOW_CENTERING &&
+        now_ms - follow.updated_ms < PATROL_T12_FOLLOW_FIX_TIMEOUT_MS &&
+        lease_valid(RemoteService_State(), now_ms);
+}
+
+void PatrolPhyRemote_FollowCentered(uint32_t now_ms)
+{
+    follow.state.angle_stop = PATROL_FOLLOW_CENTERED;
+    follow.valid = 0U;
+    follow.updated_ms = now_ms; /* 到位前已采集的定位不能触发行走。 */
 }
 
 static void check_follow_input(const ChassisControl* c, uint32_t now_ms)
@@ -162,7 +184,7 @@ void PatrolPhyRemote_OnFollowFix(const PatrolFollowFix* fix, uint32_t received_m
         invalidate_fix(now_ms);
         return;
     }
-    if (follow.waiting_for_wheels || (int32_t)(received_ms - follow.updated_ms) <= 0 ||
+    if ((int32_t)(received_ms - follow.updated_ms) <= 0 ||
         (uint32_t)(now_ms - received_ms) >= PATROL_T12_FOLLOW_FIX_TIMEOUT_MS) {
         check_follow_input(c, now_ms);
         return;
@@ -172,6 +194,9 @@ void PatrolPhyRemote_OnFollowFix(const PatrolFollowFix* fix, uint32_t received_m
         invalidate_fix(now_ms);
         if (!armed) return;
     }
+    /* 停稳前只接收超角保护所需的定位，不能积攒倒车、极近恢复样本。 */
+    if (follow.waiting_for_wheels && follow.state.angle_stop != PATROL_FOLLOW_CENTERING &&
+        !(fabsf(fix->azimuth_deg) > PATROL_FOLLOW_LIMIT_DEG)) return;
     const uint8_t was_holding = follow.target.hold_angle;
     if (!PatrolFollow_Update(&follow.state, fix, PATROL_T12_FOLLOW_MAX_RPM, &follow.target) ||
         ((c->collision & CHASSIS_COLLISION_REAR) && follow.state.reverse_samples) ||
@@ -317,6 +342,10 @@ uint8_t PatrolPhyRemote_OnFrame(const PatrolCanFrame* frame, uint32_t received_m
                 /* 三组实测停车确认前保持已冻结的角度，下一次心跳再提交反向转角。 */
                 angle = follow.target.hold_angle || rpm * c->active_direction < 0 ?
                         c->target_steering_mdeg : follow.target.steering_mdeg;
+                if (follow.state.angle_stop == PATROL_FOLLOW_CENTERING &&
+                    follow.valid && !follow.waiting_for_wheels &&
+                    PatrolRuntime_BeginFollowCenter(now_ms))
+                    angle = 0;
             } else if (rpm && follow.state.clearance_remaining) follow.manual_motion = 1U;
 #endif
             if (!RemoteService_ApplyLocal("renew", PATROL_PHY_REMOTE_SESSION,
