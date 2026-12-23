@@ -576,6 +576,9 @@ void PatrolRuntime_UpdateFeedback(uint32_t now)
         snapshot.coherent_feedback_ms : now - (CHASSIS_FEEDBACK_TIMEOUT_MS + 1U);
     PatrolRuntimePort_Enter();
     CenterCalibration_UpdateRelative(&snapshot);
+    if (g_motion.auto_center.requested)
+        PatrolAutoCenter_ObservePair(&g_motion.auto_center, feedback.angle_pair_valid,
+                                     snapshot.steering_position_ms, snapshot.encoder_sample_ms);
     RemoteService_UpdateFeedback(&feedback);
     if (g_motion.center_cal.phase == CENTER_CAL_JOGGING && g_motion.bench.phase == BENCH_ACTIVE &&
         snapshot.coherent_feedback_ms != 0U &&

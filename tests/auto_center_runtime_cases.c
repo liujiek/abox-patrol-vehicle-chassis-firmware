@@ -143,6 +143,41 @@ int main(void)
     }
     assert(!g_motion.auto_center.requested && g_motion.bench.phase == BENCH_STOPPING);
 
+    /* The oldest of all four inputs advances twice on wheel reads alone.
+     * Neither the wheel timestamps nor a faster motor may count as new pairs. */
+    reset_fixture(21000); active_steering(); PatrolRuntime_Tick();
+    mock_now = 1105U;
+    mock_snapshot.steering_position_count = 0;
+    mock_snapshot.encoder_count = 2048U;
+    mock_snapshot.steering_position_ms = 1100U;
+    mock_snapshot.encoder_sample_ms = 1105U;
+    mock_snapshot.coherent_feedback_ms = 1060U;
+    PatrolRuntime_UpdateFeedback(mock_now); PatrolRuntime_Tick();
+    assert(g_motion.auto_center.centered_samples == 1U);
+    for (unsigned i = 0; i < 2; ++i) {
+        mock_now += 20U;
+        mock_snapshot.coherent_feedback_ms += 20U;
+        PatrolRuntime_UpdateFeedback(mock_now); PatrolRuntime_Tick();
+        assert(g_motion.auto_center.requested && g_motion.auto_center.centered_samples == 1U);
+    }
+    /* A partial update within 30 ms and a later skewed sample both wait. */
+    mock_snapshot.steering_position_ms = 1135U;
+    PatrolRuntime_UpdateFeedback(mock_now); PatrolRuntime_Tick();
+    assert(mock_control.feedback.angle_pair_valid && g_motion.auto_center.centered_samples == 1U);
+    mock_now = mock_snapshot.steering_position_ms = 1200U;
+    PatrolRuntime_UpdateFeedback(mock_now); PatrolRuntime_Tick();
+    assert(!mock_control.feedback.angle_pair_valid && g_motion.auto_center.centered_samples == 1U);
+    /* With the oldest wheel stamp unchanged, an independent pair still counts. */
+    mock_now = mock_snapshot.encoder_sample_ms = 1217U;
+    PatrolRuntime_UpdateFeedback(mock_now); PatrolRuntime_Tick();
+    assert(g_motion.auto_center.centered_samples == 2U && mock_control.feedback.feedback_ms == 1100U);
+    mock_now = mock_snapshot.encoder_sample_ms = 1229U;
+    PatrolRuntime_UpdateFeedback(mock_now); PatrolRuntime_Tick();
+    assert(mock_control.feedback.angle_pair_valid && g_motion.auto_center.centered_samples == 2U);
+    mock_now = mock_snapshot.steering_position_ms = 1230U;
+    PatrolRuntime_UpdateFeedback(mock_now); PatrolRuntime_Tick();
+    assert(!g_motion.auto_center.requested && g_motion.bench.phase == BENCH_STOPPING);
+
     /* A single near-center motor sample cannot finish without a paired
      * independent encoder sample. Pairing failure is a wait, not a fault. */
     reset_fixture(21000); active_steering(); PatrolRuntime_Tick();
@@ -222,18 +257,41 @@ int main(void)
     mock_now += PATROL_AUTO_CENTER_TIMEOUT_MS; feedback(21000); PatrolRuntime_Tick();
     assert(mock_control.fault_latched && !mock_power && g_motion.auto_center.failed);
 
-    /* Sample reuse, second-sensor completion and tick wrap use production FSM. */
+    /* A new remote target wins immediately even with two confirmations and
+     * no new encoder reading. No third pair or extra control tick is needed. */
+    reset_fixture(21000); active_steering(); PatrolRuntime_Tick();
+    mock_now += 20U; feedback(500); PatrolRuntime_Tick();
+    mock_now += 20U; feedback(500); PatrolRuntime_Tick();
+    assert(g_motion.auto_center.centered_samples == 2U);
+    assert(ChassisControl_Apply(&mock_control, "acquire", "takeover", 1, 1000, 250, -10000, mock_now));
+    PatrolRuntime_Tick();
+    assert(!g_motion.auto_center.requested && mock_control.enable_request);
+    assert(mock_control.target_rpm == 250 && mock_control.target_steering_mdeg == -10000);
+    assert(g_motion.bench.desired < 0);
+
+    /* Independent samples can span tick wrap, including a timestamp of zero.
+     * Out-of-tolerance readings break the streak even if wheel time is unchanged. */
     PatrolAutoCenter center = {0}; ChassisFeedback f = {0};
     PatrolAutoCenter_Request(&center, UINT32_MAX - 100U, 21000);
     f.angle_pair_valid = 1U;
-    f.feedback_ms = 1U; f.encoder_actual_mdeg = 2000;
-    assert(PatrolAutoCenter_Tick(&center, 1U, 1U, 1U, &f));
-    assert(!center.centered_samples);
-    f.encoder_actual_mdeg = 0; f.feedback_ms = 2U;
-    assert(PatrolAutoCenter_Tick(&center, 2U, 1U, 1U, &f));
-    assert(PatrolAutoCenter_Tick(&center, 3U, 1U, 1U, &f) && center.centered_samples == 1U);
-    f.feedback_ms = 4U; assert(PatrolAutoCenter_Tick(&center, 4U, 1U, 1U, &f));
-    f.feedback_ms = 5U; assert(!PatrolAutoCenter_Tick(&center, 5U, 1U, 1U, &f) && !center.requested);
+    f.feedback_ms = UINT32_MAX - 100U;
+    assert(PatrolAutoCenter_Tick(&center, f.feedback_ms, 1U, 1U, &f));
+    f.steering_actual_mdeg = -1000; f.encoder_actual_mdeg = 1000;
+    PatrolAutoCenter_ObservePair(&center, 1U, UINT32_MAX - 91U, UINT32_MAX - 90U);
+    assert(PatrolAutoCenter_Tick(&center, UINT32_MAX - 90U, 1U, 1U, &f));
+    assert(PatrolAutoCenter_Tick(&center, UINT32_MAX - 80U, 1U, 1U, &f) && center.centered_samples == 1U);
+    f.encoder_actual_mdeg = 1001;
+    PatrolAutoCenter_ObservePair(&center, 1U, UINT32_MAX - 70U, UINT32_MAX - 69U);
+    assert(PatrolAutoCenter_Tick(&center, UINT32_MAX - 69U, 1U, 1U, &f) && !center.centered_samples);
+    f.encoder_actual_mdeg = 1000;
+    PatrolAutoCenter_ObservePair(&center, 1U, UINT32_MAX - 20U, UINT32_MAX - 19U);
+    assert(PatrolAutoCenter_Tick(&center, UINT32_MAX - 19U, 1U, 1U, &f) && center.centered_samples == 1U);
+    PatrolAutoCenter_ObservePair(&center, 1U, 0U, 1U);
+    assert(PatrolAutoCenter_Tick(&center, 1U, 1U, 1U, &f) && center.centered_samples == 2U);
+    PatrolAutoCenter_ObservePair(&center, 1U, UINT32_MAX, 2U);
+    assert(PatrolAutoCenter_Tick(&center, 2U, 1U, 1U, &f) && center.centered_samples == 2U);
+    PatrolAutoCenter_ObservePair(&center, 1U, 4U, 5U);
+    assert(!PatrolAutoCenter_Tick(&center, 5U, 1U, 1U, &f) && !center.requested);
     puts("PASS local centering, lease expiry, drive park, takeover, safety stop, gates and bounded completion");
     return 0;
 }
