@@ -792,18 +792,15 @@ static void test_follow_bearing_resume(uint8_t rolling)
            rolling ? "21 rpm during return" : "transient invalid fix");
 }
 
-// 倒车同向跨档直接更新。两条 SDO 可以分开发送，过程中任一轮都不能经过软件插入的中间转速。
-static void test_follow_reverse_steps(void)
+typedef struct { float distance; int32_t rpm; } FollowSpeedStep;
+
+// 同向跨档直接更新。两条 SDO 可以分开发送，过程中任一轮都不能经过软件插入的中间转速。
+static void check_follow_steps(const FollowSpeedStep* steps, unsigned length)
 {
-    static const struct { float distance; int32_t rpm; } steps[] = {
-        {1.10f, -333}, {0.70f, -667}, {0.69f, -1000}, {0.74f, -1000},
-        {0.75f, -667}, {1.14f, -667}, {1.15f, -333}, {0.31f, -1000},
-        {1.40f, -333}, {0.40f, -1000}, {1.50f, 0}
-    };
     fixture();
     follow_start();
     const ChassisControl* c = RemoteService_State();
-    for (unsigned i = 0U; i < sizeof(steps)/sizeof(steps[0]); ++i) {
+    for (unsigned i = 0U; i < length; ++i) {
         const PatrolFollowFix fix = {0, steps[i].distance, 0};
         const int32_t prior = wheel[0], next = steps[i].rpm;
         const uint32_t end = mock_now + (i ? 200U : 1000U);
@@ -819,6 +816,24 @@ static void test_follow_reverse_steps(void)
         assert(!c->fault_pending && !c->fault_latched && c->enable_request);
         assert(wheel[0] == next && wheel[1] == -next);
     }
+}
+
+static void test_follow_speed_steps(void)
+{
+    static const FollowSpeedStep forward[] = {
+        {1.999f, 0}, {2.00f, 100}, {2.10f, 100}, {2.20f, 200},
+        {2.449f, 400}, {2.45f, 500}, {3.00f, 1000}, {4.00f, 2000},
+        {1.90f, 100}, {1.851f, 100}, {1.85f, 0}, {1.90f, 0},
+        {1.999f, 0}, {2.00f, 100}, {1.50f, 0}
+    };
+    static const FollowSpeedStep reverse[] = {
+        {1.499f, -333}, {1.10f, -333}, {0.70f, -667}, {0.69f, -1000}, {0.74f, -1000},
+        {0.75f, -667}, {1.14f, -667}, {1.15f, -333}, {0.31f, -1000},
+        {1.40f, -333}, {0.40f, -1000}, {1.50f, 0}
+    };
+    check_follow_steps(forward, sizeof(forward)/sizeof(forward[0]));
+    puts("PASS follow: forward start at 2.00 m, stop at 1.85 m and original higher speed steps");
+    check_follow_steps(reverse, sizeof(reverse)/sizeof(reverse[0]));
     puts("PASS follow: reverse gear jumps, 5 cm hysteresis and immediate stop at 1.50 m");
 }
 
@@ -1145,7 +1160,7 @@ static void test_follow_speed_updates(void)
     }
     assert(writes(2U, 0x60FFU, 650) + writes(2U, 0x60FFU, 715) > 1U);
     assert(writes(2U, 0x68FFU, -1000) + writes(2U, 0x68FFU, -1100) > 1U);
-    PatrolFollowFix stopped = {1.0f, 1.73205f, 30.0f};
+    PatrolFollowFix stopped = {0.9f, 1.558846f, 30.0f}; /* D = 1.80 m */
     for (uint32_t t = 1410U; t < 1710U; t += 10U) {
         if (t % 20U == 10U) follow_sample(t, &stopped);
         tick(t);
@@ -1445,7 +1460,7 @@ int main(void)
     test_follow_bearing_interrupt(1U);
     test_follow_bearing_resume(1U);
     test_follow_bearing_resume(0U);
-    test_follow_reverse_steps();
+    test_follow_speed_steps();
     test_follow_proximity_stop();
     test_follow_proximity_feedback(0U);
     test_follow_proximity_feedback(1U);

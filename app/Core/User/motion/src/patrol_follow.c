@@ -5,8 +5,7 @@
 enum {
     FOLLOW_LEVELS = 5,
     FOLLOW_STEP_MDEG = 6000,
-    FOLLOW_STOP_DM = 20,
-    FOLLOW_START_DM = 22,
+    FOLLOW_SPEED_BASE_DM = 20,
     FOLLOW_FULL_DM = 40
 };
 
@@ -101,16 +100,17 @@ uint8_t PatrolFollow_Update(PatrolFollowState* state, const PatrolFollowFix* fix
         return 1U;
     }
 
-    /* 先计算水平距离，再对速度分档。重新起步用未舍入距离，避免 2.15 m 提前起步。 */
-    const float dm = distance * 10.0f;
-    const int rounded_dm = dm >= FOLLOW_FULL_DM ? FOLLOW_FULL_DM : (int)(dm + 0.5f);
-    if (rounded_dm <= FOLLOW_STOP_DM || (state->speed_stage <= 0 && dm < FOLLOW_START_DM)) {
+    /* 起停用未舍入的水平距离。1.85～2.00 m 之间只延续已有前进目标。 */
+    if (distance <= 1.85f || (state->speed_stage <= 0 && distance < 2.00f)) {
         state->speed_stage = 0;
         return 1U;
     }
 
-    target->drive_rpm = (int16_t)(max_rpm * (rounded_dm - FOLLOW_STOP_DM) /
-                                  (FOLLOW_FULL_DM - FOLLOW_STOP_DM));
+    /* 保留以 2.00 m 为基准的原有分档，近距离前进至少使用第一档。 */
+    const float dm = distance * 10.0f;
+    const int rounded_dm = dm >= FOLLOW_FULL_DM ? FOLLOW_FULL_DM : (int)(dm + 0.5f);
+    const int step = rounded_dm > FOLLOW_SPEED_BASE_DM ? rounded_dm - FOLLOW_SPEED_BASE_DM : 1;
+    target->drive_rpm = (int16_t)(max_rpm * step / (FOLLOW_FULL_DM - FOLLOW_SPEED_BASE_DM));
     state->speed_stage = target->drive_rpm > 0;
     return 1U;
 

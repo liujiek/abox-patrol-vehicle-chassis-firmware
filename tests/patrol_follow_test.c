@@ -40,11 +40,21 @@ static void test_steering(void)
 static void test_distance(void)
 {
     PatrolFollowState state = {0};
-    assert(update(&state, 0, 2.19f, 0).drive_rpm == 0);
-    assert(update(&state, 0, 2.20f, 0).drive_rpm == 100);
+    /* Start and stop use the unrounded horizontal distance, including either edge. */
+    const float below_start = nextafterf(2.00f, 0.0f);
+    const float above_stop = nextafterf(1.85f, 2.00f);
+    assert(update(&state, 0, below_start, 0).drive_rpm == 0);
+    assert(update(&state, 0, 2.00f, 0).drive_rpm == 50);
+    assert(update(&state, 0, below_start, 0).drive_rpm == 50);
+    assert(update(&state, 0, above_stop, 0).drive_rpm == 50);
+    assert(update(&state, 0, 1.85f, 0).drive_rpm == 0);
+    assert(update(&state, 0, above_stop, 0).drive_rpm == 0);
+    assert(update(&state, 0, below_start, 0).drive_rpm == 0);
+    assert(update(&state, 1.2f, 1.6f, 37).drive_rpm == 50);
     assert(update(&state, 0, 2.10f, 0).drive_rpm == 50);
-    assert(update(&state, 0, 2.00f, 0).drive_rpm == 0);
-    assert(update(&state, 0, 2.10f, 0).drive_rpm == 0);
+    assert(update(&state, 0, 2.149f, 0).drive_rpm == 50);
+    assert(update(&state, 0, 2.15f, 0).drive_rpm == 100);
+    assert(update(&state, 0, 2.20f, 0).drive_rpm == 100);
     assert(update(&state, 0, 1.00f, 0).drive_rpm == 0);
     assert(update(&state, 1.8f, 2.4f, 37).drive_rpm == 500);
     assert(update(&state, -1.8f, 2.4f, -37).drive_rpm == 500);
@@ -103,7 +113,8 @@ static void test_reverse_gears(void)
     assert(PatrolFollow_Update(&s, &close, 2000, &target) && target.drive_rpm == -1000);
     assert(PatrolFollow_Update(&s, &close, 600, &target) && target.drive_rpm == -600);
     assert(!update(&s, 0, 1.50f, 0).drive_rpm);
-    assert(!update(&s, 0, 2.10f, 0).drive_rpm);
+    assert(!update(&s, 0, 1.90f, 0).drive_rpm);
+    assert(update(&s, 0, 2.00f, 0).drive_rpm == 50);
     assert(update(&s, 0, 2.20f, 0).drive_rpm == 100);
     assert(!update(&s, 0, .75f, 0).drive_rpm);
     assert(!update(&s, 0, 1.50f, 0).drive_rpm);
@@ -204,7 +215,7 @@ static void test_invalid(void)
         PatrolFollowTarget target = update(&state, 0, 4, 55);
         assert(!PatrolFollow_Update(&state, fixes[i], limits[i], &target));
         assert(!target.drive_rpm && !target.steering_mdeg && !state.level && !state.speed_stage);
-        target = update(&state, 0, 2.1f, 9);
+        target = update(&state, 0, 1.9f, 9);
         assert(!target.drive_rpm && !target.steering_mdeg);
     }
 }

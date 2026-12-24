@@ -703,7 +703,7 @@ static void physical_follow_cases(void)
 
     /* A fix received across a gap must start a new distance/steering decision. */
     init(); switches(2,2); fresh_follow();
-    const PatrolFollowFix near={0,2.1f,9};
+    const PatrolFollowFix near={0,1.9f,9};
     now+=100; PatrolPhyRemote_OnFollowFix(&near,now,now); joystick(225,180);
     assert(!state()->target_rpm && !state()->target_steering_mdeg);
     fresh_follow();
