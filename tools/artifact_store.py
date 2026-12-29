@@ -16,6 +16,11 @@ import tempfile
 import uuid
 import zlib
 
+if __package__:
+    from .make_bootstate_image import make_pages
+else:
+    from make_bootstate_image import make_pages
+
 DESTINATIONS = {
     "dist": "release_pair",
     "out/candidates/v1": "images_v1",
@@ -29,6 +34,8 @@ DESTINATIONS = {
 APP = "Patrol_Vehicle_Chassis_App.bin"
 BOOT = "ABox_Boot.bin"
 FULL = "Patrol_Vehicle_Chassis_Full.bin"
+RELEASE_FILES = {APP, BOOT, FULL, "release.manifest.json"}
+STATE_FILES = ("astate.bin", "bstate.bin")
 
 
 def digest(path: Path) -> str:
@@ -244,6 +251,22 @@ def check_version(version: str) -> None:
         raise ValueError("Expected base firmware version patrol-chassis-x.y.z")
 
 
+def validate_flash_variant(leaf: Path, board: str) -> dict:
+    """Verify both standalone state pages without changing the release contract."""
+    if {p.name for p in leaf.iterdir()} != RELEASE_FILES.union(STATE_FILES) or any(
+            not p.is_file() for p in leaf.iterdir()):
+        raise ValueError(f"Incomplete or unexpected flash package files for {board}")
+    # The shared platform verifier requires exactly the four release files.
+    with tempfile.TemporaryDirectory() as tmp:
+        for name in RELEASE_FILES:
+            shutil.copyfile(leaf / name, Path(tmp) / name)
+        manifest = validate_variant(Path(tmp), board, candidate=board == "v3")
+    for name, expected in zip(STATE_FILES, make_pages(leaf / APP, manifest["version"])):
+        if (leaf / name).read_bytes() != expected:
+            raise ValueError(f"BootState mismatch for {board}/{name}")
+    return manifest
+
+
 def validate_bundle(directory: Path, version: str, *, staged: bool = False) -> None:
     """The folder uses -Vn, while the embedded version and OTA use -vn."""
     check_version(version)
@@ -260,8 +283,10 @@ def validate_bundle(directory: Path, version: str, *, staged: bool = False) -> N
         raise ValueError("Incomplete or unexpected firmware bundle contents")
     manifests = {}
     for board, name in names.items():
-        m = validate_variant(directory / name, board, candidate=board == "v3")
-        if not staged:
+        if staged:
+            m = validate_variant(directory / name, board, candidate=board == "v3")
+        else:
+            m = validate_flash_variant(directory / name, board)
             image = directory / (name + ".bin")
             if not image.is_file() or digest(image) != digest(directory / name / FULL):
                 raise ValueError(f"Named image differs from the verified Full image for {board}")
@@ -315,7 +340,7 @@ def publish_bundle(root: Path, stage: Path, version: str) -> None:
     """Publish only this version and the platform's two formal dist variants."""
     check_version(version)
     root, stage = root.absolute(), stage.absolute()
-    target = checked_path(root, root / "firmware" / version)
+    target = checked_path(root, root / "OUT" / version)
     dist = checked_path(root, root / "dist")
     for output in (dist, target):
         if stage == output or stage.is_relative_to(output) or output.is_relative_to(stage):
@@ -330,6 +355,8 @@ def publish_bundle(root: Path, stage: Path, version: str) -> None:
             shutil.copyfile(leaf / FULL, package / (leaf.name + ".bin"))
             if board != "v3":
                 shutil.copytree(leaf, pair / board)
+            for name, page in zip(STATE_FILES, make_pages(leaf / APP, f"{version}-{board}")):
+                (leaf / name).write_bytes(page)
         validate_bundle(package, version)
         validate_release_pair(pair)
         # Rebuild missing files, but never discard a user's additional files.
@@ -342,9 +369,9 @@ def publish_bundle(root: Path, stage: Path, version: str) -> None:
                     raise ValueError(f"Unmanaged entry in firmware package: {old}")
         for board in ("v1", "v2"):
             leaf = package / f"{version}-{board.upper()}"
-            for image in leaf.iterdir():
-                if digest(image) != digest(pair / board / image.name):
-                    raise ValueError(f"Versioned and formal copies differ for {board}/{image.name}")
+            for name in RELEASE_FILES:
+                if digest(leaf / name) != digest(pair / board / name):
+                    raise ValueError(f"Versioned and formal copies differ for {board}/{name}")
         target.parent.mkdir(parents=True, exist_ok=True)
         install(root, (package, target), (pair, dist))
 

@@ -2,7 +2,7 @@
 
 `patrol_vehicle_chassis` 是基于 FreeRTOS 的巡防车底盘控制器，支持 ABox V1、V2 和 V3。源码版本由根目录 `VERSION` 维护。最新正式固件及哈希以 `dist/v1/` 和 `dist/v2/` 各自的 `release.manifest.json` 为准。
 
-烧录时从 [firmware](firmware/) 选择版本，再按板型选择 `-V1.bin`、`-V2.bin` 或 `-V3.bin` 完整镜像。同名子目录包含配套的 Boot、App、Full 和清单。三板默认打包时，V3 台架候选与 V1、V2 均允许动力和运动输出，上电时仍禁止运动。详见[构建和烧录指南](docs/operations/项目交接与接手指南.md#选择板型和烧录包)。
+烧录时从 [OUT](OUT/) 选择版本，再按板型选择 `-V1.bin`、`-V2.bin` 或 `-V3.bin` 完整镜像。同名子目录包含配套的 Boot、App、Full、清单和独立的启动状态页 `astate.bin`、`bstate.bin`。三板默认打包时，V3 台架候选与 V1、V2 均允许动力和运动输出，上电时仍禁止运动。详见[构建和烧录指南](docs/operations/项目交接与接手指南.md#选择板型和烧录包)。
 
 ## 固定边界
 

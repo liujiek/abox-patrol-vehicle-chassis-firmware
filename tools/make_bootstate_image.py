@@ -22,7 +22,9 @@ def crc(data: bytes) -> int:
 def make_record(app: Path, version: str) -> bytes:
     payload = app.read_bytes()
     image_crc = crc(payload)
-    version_bytes = version.encode('ascii')[:31].ljust(32, b'\0')
+    if not version or len(version) > 31 or '\0' in version:
+        raise ValueError("BootState requires a complete version of 1 to 31 ASCII bytes")
+    version_bytes = version.encode('ascii').ljust(32, b'\0')
     record = struct.pack(
         FORMAT, MAGIC, VERSION, struct.calcsize(FORMAT), 1, CONFIRMED,
         0, 0, 0, 0, len(payload), image_crc, version_bytes,
@@ -32,6 +34,11 @@ def make_record(app: Path, version: str) -> bytes:
     return record
 
 
+def make_pages(app: Path, version: str) -> tuple[bytes, bytes]:
+    """Page A holds the confirmed baseline. Page B starts erased."""
+    return make_record(app, version).ljust(PAGE_SIZE, b'\xFF'), b'\xFF' * PAGE_SIZE
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument('--app', required=True, type=Path)
@@ -39,13 +46,12 @@ def main() -> int:
     parser.add_argument('--state-a', required=True, type=Path)
     parser.add_argument('--state-b', required=True, type=Path)
     args = parser.parse_args()
-    record = make_record(args.app, args.version)
-    page = record + b'\xFF' * (PAGE_SIZE - len(record))
+    page_a, page_b = make_pages(args.app, args.version)
     args.state_a.parent.mkdir(parents=True, exist_ok=True)
     args.state_b.parent.mkdir(parents=True, exist_ok=True)
-    args.state_a.write_bytes(page)
-    args.state_b.write_bytes(b'\xFF' * PAGE_SIZE)
-    print(f'BootState A: {args.state_a} size={len(page)} crc={zlib.crc32(record[:-4]) & 0xFFFFFFFF:08X}')
+    args.state_a.write_bytes(page_a)
+    args.state_b.write_bytes(page_b)
+    print(f'BootState A: {args.state_a} size={len(page_a)} crc={crc(page_a[:struct.calcsize(FORMAT)-4]):08X}')
     print(f'BootState B: {args.state_b} size={PAGE_SIZE} erased=1')
     return 0
 
