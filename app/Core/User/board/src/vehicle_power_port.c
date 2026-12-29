@@ -7,7 +7,7 @@
 static ABoxBoardIo g_board_io;
 
 #if PATROL_CHASSIS_POWER_OUTPUT_ENABLED
-/* PA0 is the sole authorized power command on all three boards. */
+/* PA0 is the only traction power command on all three boards. */
 #ifdef ABOX_BOARD_V3
 #define PATROL_POWER_OUTPUT ABOX_BOARD_IO_PWR_OUT1
 #else
@@ -24,12 +24,15 @@ static uint8_t write_power_output(uint8_t on)
 }
 #endif
 
-// 按编译许可初始化公共板级 IO 并绑定动力输出。只有明确启用的 OUT1 可写，初始化失败或输出禁用时绑定空回调，保持不可开启状态。
+// 先确认板级输出均为低电平。初始化失败或输出禁用时不绑定动力回调。
 void VehiclePowerPort_Init(void)
 {
     uint8_t allowed_outputs = 0U;
 #if PATROL_CHASSIS_POWER_OUTPUT_ENABLED
     allowed_outputs = (uint8_t)(1U << PATROL_POWER_OUTPUT);
+#ifdef ABOX_BOARD_V3
+    allowed_outputs |= (uint8_t)(1U << ABOX_BOARD_IO_P12V_OUT1);
+#endif
 #endif
     if (ABoxBoardIo_Init(&g_board_io, ABoxBoardIo_HardwarePort(), allowed_outputs) != ABOX_BOARD_IO_OK) {
         VehiclePowerOutput_Init(0);
@@ -37,6 +40,13 @@ void VehiclePowerPort_Init(void)
     }
 #if PATROL_CHASSIS_POWER_OUTPUT_ENABLED
     VehiclePowerOutput_Init(write_power_output);
+#ifdef ABOX_BOARD_V3
+    // B1 辅助供电只在初始化时开启，PA0 动力开关不操作 PA2。
+    ABoxBoardIoResult result = ABoxBoardIo_OutputSet(&g_board_io, ABOX_BOARD_IO_P12V_OUT1, 1U);
+    if (result != ABOX_BOARD_IO_OK) {
+        APP_LOGE("PWR", "B1 P12V_OUT1 enable failed result=%u", (unsigned int)result);
+    }
+#endif
 #else
     VehiclePowerOutput_Init(0);
 #endif

@@ -165,6 +165,11 @@ try {
         if ($LASTEXITCODE -ne 0) { throw 'CAN2 owner stack validation failed; dist was not replaced.' }
         & python (Join-Path $PSScriptRoot 'verify_encoder_stack.py') (Split-Path -Parent $app.elf)
         if ($LASTEXITCODE -ne 0) { throw 'Encoder stack validation failed; dist was not replaced.' }
+        if ($target.board -eq 'v3') {
+            & python (Join-Path $platform 'tools/verify_service_stack.py') --build (Split-Path -Parent $app.elf) `
+                --budget (Join-Path $PSScriptRoot 'a02_stack_budget_v3.json')
+            if ($LASTEXITCODE -ne 0) { throw 'A02 stack validation failed; dist was not replaced.' }
+        }
         $appUsage = Get-Usage $app.elf
         if ($steeringCompiled) {
             & python (Join-Path $PSScriptRoot 'verify_bench_stack.py') (Split-Path -Parent $app.elf)

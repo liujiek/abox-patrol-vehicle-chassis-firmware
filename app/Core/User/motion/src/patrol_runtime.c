@@ -7,6 +7,9 @@
 #include "patrol_config.h"
 #include "patrol_can_status.h"
 #include "patrol_can_remote.h"
+#if PATROL_T12_FOLLOW_ENABLED
+#include "patrol_phy_remote.h"
+#endif
 #include "vehicle_power_output.h"
 #include "vehicle_steering_profile.h"
 #include "patrol_fault_stop.h"
@@ -148,6 +151,9 @@ static uint8_t service_fault_stop(void)
 void PatrolRuntime_Init(void)
 {
     recovery_next_node = 0U;
+#if PATROL_T12_FOLLOW_ENABLED
+    g_motion.follow_stop_queued = 0U;
+#endif
     g_motion.coordinate_preparing = 0U;
     PatrolFaultStop_Init(&fault_stop);
     PatrolDiagnostics_Init(&g_motion.diagnostics);
@@ -175,6 +181,9 @@ uint8_t PatrolRuntime_ResetFault(void)
         g_motion.center_cal.encoder_write_state==4U) { PatrolRuntimePort_Exit(); return 0; }
     RemoteService_Revoke(); PatrolRuntimePort_AbortCanTx();
     BenchSteering_Init(&g_motion.bench); BenchDrive_Init(&g_motion.drive);
+#if PATROL_T12_FOLLOW_ENABLED
+    g_motion.follow_stop_queued = 0U;
+#endif
     g_motion.diagnostics.pending_valid=0; g_motion.bench_transport_stopped=0;
     SteeringCoordinate_Reset(&g_motion.coordinate); g_motion.coordinate_reset_requested=0;
     PatrolAutoCenter_Cancel(&g_motion.auto_center);
@@ -440,7 +449,7 @@ static uint32_t angle_sample_skew(uint32_t first, uint32_t second)
     return forward < backward ? forward : backward;
 }
 
-// 检查无遥控会话时本地自动回中可用条件。双角差只在启动前核对，执行中继续监督其他安全门禁。
+// 双角差只在启动前核对，执行中继续监督其他安全门禁。
 static uint8_t auto_center_safe(const ChassisControl* control, uint32_t now)
 {
     return PATROL_CHASSIS_ACTUATION_ENABLED && PATROL_STEERING_EXECUTOR_ENABLED &&
@@ -570,6 +579,9 @@ void PatrolRuntime_UpdateFeedback(uint32_t now)
         snapshot.coherent_feedback_ms : now - (CHASSIS_FEEDBACK_TIMEOUT_MS + 1U);
     PatrolRuntimePort_Enter();
     CenterCalibration_UpdateRelative(&snapshot);
+    if (g_motion.auto_center.requested)
+        PatrolAutoCenter_ObservePair(&g_motion.auto_center, feedback.angle_pair_valid,
+                                     snapshot.steering_position_ms, snapshot.encoder_sample_ms);
     RemoteService_UpdateFeedback(&feedback);
     if (g_motion.center_cal.phase == CENTER_CAL_JOGGING && g_motion.bench.phase == BENCH_ACTIVE &&
         snapshot.coherent_feedback_ms != 0U &&
@@ -587,6 +599,47 @@ void PatrolRuntime_UpdateFeedback(uint32_t now)
     PatrolRuntimePort_Exit();
     feedback_due = now + 20U;
 }
+
+#if PATROL_T12_FOLLOW_ENABLED
+uint8_t PatrolRuntime_FollowStopPending(void)
+{
+    return g_motion.follow_stop_queued || BenchDrive_FollowStopping(&g_motion.drive);
+}
+
+void PatrolRuntime_RequestFollowStop(uint32_t now_ms)
+{
+    if (PatrolRuntime_FollowStopPending()) return;
+    g_motion.follow_stop_queued = !BenchDrive_BeginFollowStop(&g_motion.drive, now_ms);
+}
+
+uint8_t PatrolRuntime_BeginFollowCenter(uint32_t now_ms)
+{
+    const ChassisControl* c = RemoteService_State();
+    if (!auto_center_safe(c, now_ms) || ChassisControl_CollisionBlocked(c) ||
+        PatrolCanRemote_CalibrationPrepareActive() || c->requested_rpm || c->target_rpm ||
+        g_motion.drive.phase != BENCH_ACTIVE || PatrolRuntime_FollowStopPending() ||
+        !BenchDrive_CollisionStopped(&g_motion.drive)) return 0U;
+    if (g_motion.auto_center.follow_owned) return 1U;
+    if (!c->feedback.angle_pair_valid || abs(c->feedback.left_actual_rpm) > 20 ||
+        abs(c->feedback.right_actual_rpm) > 20) return 0U;
+    if (llabs((int64_t)c->feedback.steering_actual_mdeg - c->feedback.encoder_actual_mdeg)
+        > VEHICLE_STEERING_TOLERANCE_MDEG) {
+        RemoteService_SafetyFault(CHASSIS_STOP_ANGLE_MISMATCH);
+        return 0U;
+    }
+    PatrolAutoCenter_Request(&g_motion.auto_center, now_ms, c->feedback.steering_actual_mdeg);
+    g_motion.auto_center.follow_owned = 1U;
+    return 1U;
+}
+
+void PatrolRuntime_HoldRemoteTargets(void)
+{
+    if (g_motion.auto_center.follow_owned) PatrolAutoCenter_Cancel(&g_motion.auto_center);
+    /* 作废旧的半对轮速和未触发定位。碰撞的三次停车确认仍由碰撞入口独立管理。 */
+    if (g_motion.drive.phase == BENCH_ACTIVE) g_motion.drive.desired = 0;
+    BenchSteering_CollisionHold(&g_motion.bench);
+}
+#endif
 
 // 执行一次运动运行层的非阻塞调度。仲裁遥控、标定和回中，推进双执行器并处理切电、故障存储与 CAN 请求；发送前再次检查会话和租约，防止选帧后授权被撤销。
 void PatrolRuntime_Tick(void)
@@ -674,6 +727,32 @@ void PatrolRuntime_Tick(void)
         uint8_t safe = center_executor_active ? center_safe : normal_safe;
         uint8_t local_safe = auto_center_safe(c, now);
         uint8_t local_moving = 0U;
+#if PATROL_T12_FOLLOW_ENABLED
+        /* 跟随停车留在使能状态。仅该会话可以在双轮停稳后借用回中确认。 */
+        if (g_motion.auto_center.follow_owned) {
+            if (!remote_requested || !local_safe || ChassisControl_CollisionBlocked(c) ||
+                PatrolCanRemote_CalibrationPrepareActive() || !PatrolPhyRemote_FollowCenterRequested(now))
+                PatrolAutoCenter_Cancel(&g_motion.auto_center);
+            else {
+                /* 回中时轮速再次超限，冻结当前角，不能打回最初的停车角。
+                 * 保留回中总期限，重新明确双零并等待三组停稳反馈。 */
+                if (g_motion.auto_center.moving && (abs(c->feedback.left_actual_rpm) > 20 ||
+                    abs(c->feedback.right_actual_rpm) > 20)) {
+                    const int32_t angle = c->feedback.steering_actual_mdeg;
+                    g_motion.auto_center.hold_mdeg = angle > CHASSIS_MAX_STEERING_MDEG ? CHASSIS_MAX_STEERING_MDEG :
+                        angle < -CHASSIS_MAX_STEERING_MDEG ? -CHASSIS_MAX_STEERING_MDEG : angle;
+                    BenchSteering_CollisionHold(&g_motion.bench);
+                    PatrolRuntime_RequestFollowStop(now);
+                }
+                local_moving = PatrolAutoCenter_Tick(&g_motion.auto_center, now, 1U,
+                    g_motion.drive.phase == BENCH_ACTIVE && BenchDrive_CollisionStopped(&g_motion.drive),
+                    &c->feedback);
+                if (!g_motion.auto_center.failed && !g_motion.auto_center.requested) {
+                    PatrolPhyRemote_FollowCentered(now);
+                }
+            }
+        } else
+#endif
         if (remote_requested || ChassisControl_CollisionBlocked(c) ||
             CenterCalibration_IsActive() || PatrolCanRemote_CalibrationPrepareActive())
             PatrolAutoCenter_Cancel(&g_motion.auto_center);
@@ -698,10 +777,10 @@ void PatrolRuntime_Tick(void)
             }
             local_moving = PatrolAutoCenter_Tick(&g_motion.auto_center, now, local_safe,
                 g_motion.drive.phase == BENCH_IDLE, &c->feedback);
-            if (g_motion.auto_center.failed) {
-                RemoteService_ExecutionFault();
-                BenchSteering_Stop(&g_motion.bench, now, 1U);
-            }
+        }
+        if (g_motion.auto_center.failed) {
+            RemoteService_ExecutionFault();
+            BenchSteering_Stop(&g_motion.bench, now, 1U);
         }
         uint8_t local_requested = g_motion.auto_center.requested && local_safe;
         uint8_t requested = remote_requested || center_requested || local_requested;
@@ -724,6 +803,14 @@ void PatrolRuntime_Tick(void)
         if (PATROL_CHASSIS_ACTUATION_ENABLED && PATROL_DRIVE_EXECUTOR_ENABLED && drive_requested && executor_safe &&
             g_motion.bench.phase == BENCH_ACTIVE && g_motion.drive.phase == BENCH_IDLE)
             BenchDrive_Start(&g_motion.drive, now);
+#if PATROL_T12_FOLLOW_ENABLED
+        /* A 关闭或失去授权时由原有撤使能流程接管。准备期间先保留请求，
+         * 避免先开 B 的车辆在行走轴尚未启动时把空闲误判为停稳。 */
+        if (!remote_requested) g_motion.follow_stop_queued = 0U;
+        if (g_motion.follow_stop_queued && drive_requested && executor_safe &&
+            BenchDrive_BeginFollowStop(&g_motion.drive, now))
+            g_motion.follow_stop_queued = 0U;
+#endif
         uint8_t drive_was_verifying = g_motion.drive.verify;
         uint8_t steer_was_verifying = g_motion.bench.verify;
         BenchDrive_SetSteeringAngle(&g_motion.drive, c->feedback.steering_actual_mdeg);
@@ -818,11 +905,26 @@ void PatrolRuntime_Tick(void)
              (!RemoteService_State()->session_active || !RemoteService_State()->enable_request ||
               (int32_t)(PatrolRuntimePort_Now() - RemoteService_State()->lease_deadline_ms) >= 0) &&
              !(bench_frame == 1 && g_motion.auto_center.requested &&
+#if PATROL_T12_FOLLOW_ENABLED
+               !g_motion.auto_center.follow_owned &&
+#endif
                auto_center_safe(RemoteService_State(), PatrolRuntimePort_Now()))) {
             BenchSteering_Stop(&g_motion.bench, PatrolRuntimePort_Now(), 0);
             BenchDrive_Stop(&g_motion.drive, PatrolRuntimePort_Now(), 0);
             have_request = 0;
         }
+#if PATROL_T12_FOLLOW_ENABLED
+        /* 切换、失效或进入停车区可能保留会话与使能。只撤销本轮刚选中的旧写，
+         * 不拦截读回、清触发、停车及持续跟随中相邻档位的正常更新。 */
+        if (have_request && bench_frame == 1U && BenchSteering_DiscardHeldWrite(&g_motion.bench))
+            have_request = 0U;
+        if (have_request && bench_frame == 2U && g_motion.drive.phase == BENCH_ACTIVE &&
+            !g_motion.drive.read && g_motion.drive.writing != 0 &&
+            (!g_motion.drive.desired || !RemoteService_State()->target_rpm)) {
+            g_motion.drive.pending = 0U;
+            have_request = 0U;
+        }
+#endif
         /* Each compiled executor is restricted to its own node. */
         if (have_request && ((bench_frame == 1 && PATROL_STEERING_EXECUTOR_ENABLED &&
                 (request.id == 0x601U || (request.id == 0 && request.data[1] == 1))) ||

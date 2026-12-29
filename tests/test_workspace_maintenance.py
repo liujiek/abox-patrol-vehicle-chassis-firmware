@@ -680,6 +680,7 @@ class WorkspaceMaintenanceTests(unittest.TestCase):
         index = clean.verify_archive(root)
         saved = {e["original_path"] for e in index["entries"]}
         declared_missing = set(index["missing_references"])
+        v3_manifest = Path("patrol-chassis-1.0.1/patrol-chassis-1.0.1-V3/release.manifest.json")
         for doc in [root / "README.md", *(root / "docs").rglob("*.md")]:
             if "archive" in doc.parts:
                 continue  # Original vendor input stays byte-for-byte unchanged.
@@ -702,6 +703,12 @@ class WorkspaceMaintenanceTests(unittest.TestCase):
                     if relative[:3] == ("docs", "operations", "evidence") and destination == old_tool:
                         # Frozen evidence retains its original link; the evidence index navigates to the moved tool.
                         destination = root / "tools/can2_center_calibration/README.md"
+                    if (relative[:3] == ("docs", "operations", "evidence")
+                            and destination == root / "firmware" / v3_manifest):
+                        # Verify the exact original manifest after the firmware/ to OUT/ move.
+                        destination = root / "OUT" / v3_manifest
+                        self.assertEqual(hashlib.sha256(destination.read_bytes()).hexdigest(),
+                                         "74486f0d8cfa91765e9b2796131b66e0a0caf1eed377e9f7332b7a04d3c39fde")
                     self.assertTrue(destination.exists())
         for summary in (root / "docs/operations/evidence").glob("*.json"):
             for reference in clean.references(summary.read_text(encoding="utf-8-sig")):

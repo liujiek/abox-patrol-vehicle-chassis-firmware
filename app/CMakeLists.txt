@@ -89,7 +89,7 @@ if(ABOX_HARDWARE STREQUAL "gd32f105_ec800_v3")
 else()
     set(_power_default ON)
 endif()
-option(PATROL_CHASSIS_POWER_OUTPUT_ENABLED "Allow the PA0 vehicle relay-supply output" ${_power_default})
+option(PATROL_CHASSIS_POWER_OUTPUT_ENABLED "Allow PA0 traction power and V3 B1 auxiliary power" ${_power_default})
 option(PATROL_CHASSIS_APP_FAULT_INJECTION_TEST "Build intentional Boot confirmation fault" OFF)
 option(PATROL_CHASSIS_MQTT_LAB_TEST "Enable RAM-only MQTT runtime acceptance commands" OFF)
 option(PATROL_MQTT_TRIAL_FAULT_INJECTION "Enable WP7.2 test-only MQTT trial fault injection" OFF)
@@ -162,7 +162,7 @@ endif()
 
 # Add project symbols (macros)
 target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE
-    ABOX_UART_ENABLED_MASK=0x11U
+    ABOX_UART_ENABLED_MASK=$<IF:$<STREQUAL:${ABOX_HARDWARE},gd32f105_ec800_v3>,0x19U,0x11U>
     ABOX_SERIAL_TRANSACTION_CHUNK_SIZE=32U
     ABOX_SERIAL_TRANSACTION_SLOTS=3U
     $<$<CONFIG:Debug>:PATROL_EC800_AT_TRACE=1>

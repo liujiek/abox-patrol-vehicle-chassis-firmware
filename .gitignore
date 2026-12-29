@@ -10,6 +10,20 @@ out/
 **/*.bin
 !/firmware/patrol-chassis-*/patrol-chassis-*-V[123].bin
 !/firmware/patrol-chassis-*/patrol-chassis-*-V[123]/*.bin
+
+# On Windows, out/ also matches OUT/. Keep only the named three-board bundles.
+!/OUT/
+/OUT/**
+!/OUT/patrol-chassis-*/
+!/OUT/patrol-chassis-*/patrol-chassis-*-V[123].bin
+!/OUT/patrol-chassis-*/patrol-chassis-*-V[123]/
+!/OUT/patrol-chassis-*/patrol-chassis-*-V[123]/ABox_Boot.bin
+!/OUT/patrol-chassis-*/patrol-chassis-*-V[123]/Patrol_Vehicle_Chassis_App.bin
+!/OUT/patrol-chassis-*/patrol-chassis-*-V[123]/Patrol_Vehicle_Chassis_Full.bin
+!/OUT/patrol-chassis-*/patrol-chassis-*-V[123]/release.manifest.json
+!/OUT/patrol-chassis-*/patrol-chassis-*-V[123]/astate.bin
+!/OUT/patrol-chassis-*/patrol-chassis-*-V[123]/bstate.bin
+
 /.firmware-incoming-*/
 /firmware/.patrol-chassis-*-backup-*/
 **/*.map

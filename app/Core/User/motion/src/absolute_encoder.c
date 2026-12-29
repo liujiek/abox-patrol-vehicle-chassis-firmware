@@ -1,18 +1,11 @@
 #include "absolute_encoder.h"
+#include "modbus_crc16.h"
 #include <string.h>
 
 // 计算绝对编码器 Modbus RTU 报文的 CRC16。对给定字节区间逐字节计算，字节排列由构造和解析函数按协议处理。
 uint16_t AbsoluteEncoder_Crc16(const uint8_t* data, uint16_t length)
 {
-    uint16_t crc = 0xFFFFU;
-    uint16_t i;
-    for (i = 0U; i < length; ++i) {
-        uint8_t bit;
-        crc ^= data[i];
-        for (bit = 0U; bit < 8U; ++bit)
-            crc = (crc & 1U) ? (uint16_t)((crc >> 1) ^ 0xA001U) : (uint16_t)(crc >> 1);
-    }
-    return crc;
+    return Modbus_Crc16(data, length);
 }
 
 // 构造读取指定保持寄存器区间的 RTU 请求。写入从站、功能码、寄存器起址、数量和 CRC；调用方提供完整请求缓冲区，函数不发送串口。

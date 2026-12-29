@@ -1,0 +1,82 @@
+{
+  "manifest_version": 3,
+  "product": "patrol_vehicle_chassis",
+  "version": "patrol-chassis-1.0.3-v2",
+  "configuration": "Release",
+  "board": "v2",
+  "hardware": "stm32f105_ec800_v1",
+  "steering_executor_compiled": true,
+  "drive_executor_compiled": true,
+  "startup_motion_permit": false,
+  "actuation_enabled": true,
+  "power_output_enabled": true,
+  "active_car": 0,
+  "boot_version": "abox-boot-2.3.0",
+  "ota_scheme": "boot_v2_ufs",
+  "ota_downloader": "app",
+  "app_range": "0x08008000..0x0803DFFF",
+  "config_recovery_page": "0x0803E000",
+  "boot_state_pages": [
+    "0x0803E800",
+    "0x0803F000"
+  ],
+  "config_page": "0x0803F800",
+  "product_commit": "74f9c6ece52cb4aa7232d3bb5ded196bfd1218dc",
+  "product_dirty": false,
+  "platform_commit": "8e27364b7e45f8d981213e4214d1dcd10199335c",
+  "platform_dirty": false,
+  "toolchain": "arm-none-eabi-gcc.exe (Arm GNU Toolchain 14.2.Rel1 (Build arm-14.52)) 14.2.1 20241119",
+  "build_options": [
+    "-DPATROL_CHASSIS_APP_VERSION_OVERRIDE=patrol-chassis-1.0.3-v2",
+    "-DPATROL_ACTIVE_CAR=0",
+    "-DABOX_HARDWARE=stm32f105_ec800_v1",
+    "-DABOX_BOARD_VERSION=v2",
+    "-DPATROL_CHASSIS_ACTUATION_ENABLED=ON",
+    "-DPATROL_CHASSIS_POWER_OUTPUT_ENABLED=ON",
+    "-DPATROL_STEERING_EXECUTOR_ENABLED=ON",
+    "-DPATROL_DRIVE_EXECUTOR_ENABLED=ON"
+  ],
+  "version_marker": "PATROL_VEHICLE_CHASSIS_FW_VERSION=patrol-chassis-1.0.3-v2",
+  "flash_ram": {
+    "boot": {
+      "image_bytes": 32768,
+      "source": "platform/targets/stm32f105_abox_boot"
+    },
+    "app": {
+      "flash_bytes": 194220,
+      "ram_bytes": 61432
+    },
+    "boot_limit_bytes": 32768,
+    "app_limit_bytes": 221184,
+    "ram_limit_bytes": 65536
+  },
+  "artifacts": [
+    {
+      "name": "Patrol_Vehicle_Chassis_App.bin",
+      "length": 194220,
+      "load_address": "0x08008000",
+      "crc32": "AD44BADA",
+      "sha256": "41A15097F66908C828CED8F34897BD4D0A42CB84FE7CAE0C4709192021F88A58",
+      "includes_device_config": false,
+      "includes_boot_state": false
+    },
+    {
+      "name": "ABox_Boot.bin",
+      "length": 32768,
+      "load_address": "0x08000000",
+      "crc32": "F36320C9",
+      "sha256": "981409EF107D5F5C56A1A80FCE107C0292E2C1165668C0279BA6158F24A61C63",
+      "includes_device_config": false,
+      "includes_boot_state": false
+    },
+    {
+      "name": "Patrol_Vehicle_Chassis_Full.bin",
+      "length": 226988,
+      "load_address": "0x08000000",
+      "crc32": "500B1745",
+      "sha256": "699C0F056963FA7AAC230A5ADBFF6849FCD704296C542CA87338057465A46CDC",
+      "includes_device_config": false,
+      "includes_boot_state": false
+    }
+  ]
+}

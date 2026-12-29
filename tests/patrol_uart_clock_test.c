@@ -13,17 +13,31 @@
 #include "gd32f10x.h"
 
 static unsigned direction_tx, direction_count, tx_timeout;
-static unsigned direction_ready, tx_ready, rx_ready, irq_ready;
+static unsigned direction_ready, tx_ready, rx_ready, irq_ready, irq_priority, ttl_pins;
 
 void rcu_periph_clock_enable(uint32_t peripheral)
 { assert(peripheral == RCU_GPIOC || peripheral == RCU_GPIOD); }
 void NVIC_SetPriority(IRQn_Type irq, uint32_t priority)
-{ assert(irq == UART4_IRQn && priority == 0U); }
+{
+    assert(irq == UART4_IRQn || irq == UART3_IRQn ||
+           irq == DMA1_Channel2_IRQn || irq == DMA1_Channel4_IRQn);
+    assert(priority == 0U);
+    irq_priority |= 1U << irq;
+}
 void NVIC_EnableIRQ(IRQn_Type irq)
-{ assert(irq == UART4_IRQn); irq_ready = 1U; }
+{
+    assert(irq_priority & (1U << irq));
+    irq_ready |= 1U << irq;
+}
 void gpio_init(uint32_t gpio, uint32_t mode, uint32_t speed, uint32_t pin)
 {
-    if (mode == GPIO_MODE_OUT_PP) {
+    if (gpio == GPIOC && (pin == GPIO_PIN_10 || pin == GPIO_PIN_11)) {
+        if (pin == GPIO_PIN_10)
+            assert(mode == GPIO_MODE_AF_PP && speed == GPIO_OSPEED_50MHZ);
+        else
+            assert(mode == GPIO_MODE_IN_FLOATING && speed == GPIO_OSPEED_2MHZ);
+        ttl_pins |= pin;
+    } else if (mode == GPIO_MODE_OUT_PP) {
         assert(gpio == GPIOC && pin == GPIO_PIN_6 && !direction_tx && speed == GPIO_OSPEED_2MHZ);
         direction_ready = 1U;
     } else if (mode == GPIO_MODE_AF_PP) {
@@ -65,6 +79,46 @@ static void check_baud(unsigned id, uint32_t requested, uint32_t divisor)
     assert(uart[id].baud == divisor);
     assert(error * 1000U < target_scaled); /* less than 0.1 percent */
 }
+
+#ifdef ABOX_BOARD_V3
+static void check_ttl(void)
+{
+    const unsigned id = ABOX_BOARD_UART_TTL;
+    const ABoxUartConfig ttl = {ABOX_PRODUCT_TTL_UART_BAUD, 8U, 1U,
+                                ABOX_UART_PARITY_NONE, ABOX_UART_FLOW_NONE, .mode = ABOX_UART_ASYNC};
+    const unsigned irqs = (1U << UART3_IRQn) | (1U << DMA1_Channel2_IRQn) | (1U << DMA1_Channel4_IRQn);
+    static const ABoxUartEvents ttl_events = {.rx = on_rx, .error = on_error};
+    static uint8_t buffer[8];
+
+    irq_priority = irq_ready = 0U;
+    assert(id == 4U && ttl.baud == 921600U && ABoxBoardUart_Prepare(id));
+    assert(ttl_pins == (GPIO_PIN_10 | GPIO_PIN_11));
+    assert(irq_priority == irqs && irq_ready == irqs);
+    assert(ABoxUart_Open(id, &ttl) && ABoxUart_IsConfig(id, &ttl));
+    /* 8N1, asynchronous, no flow control. Only UE, TE and RE are set. */
+    assert(uart[id].control1 == ((1U << 13) | (1U << 3) | (1U << 2)));
+    assert(!uart[id].control2 && !uart[id].control3);
+
+    /* At 54 MHz the nearest divisor gives 915254.24 baud, -6886 ppm rounded. */
+    const uint64_t clock = ABoxF105Uart_ClockHz(id);
+    const uint64_t target = (uint64_t)ttl.baud * uart[id].baud;
+    assert(uart[id].baud == 59U && clock / uart[id].baud == 915254U);
+    assert(((target - clock) * 1000000U + target / 2U) / target == 6886U);
+
+    /* UART3 RX is GD DMA1 channel 2, numbered (2,3) by the platform. */
+    current = buffer;
+    assert(ABoxUart_SetEvents(id, &ttl_events));
+    assert(ABoxUart_StartRx(id, ABOX_UART_RX_CIRCULAR_DMA, buffer, sizeof(buffer)));
+    assert(dma[1][2].count == sizeof(buffer) && !ABoxDmaResource_Claim(2U, 3U));
+    dma_event(2U, 3U, 4U, 4U); /* half */
+    dma[1][2].count = 2U;
+    uart[id].status = 1U << 4; /* idle */
+    ABoxUart_Irq(id);
+    dma_event(2U, 3U, 2U, 8U); /* wrap */
+    assert(!err_count && rx_count == 3U && positions[0] == 4U && positions[1] == 6U && positions[2] == 8U);
+    assert(ABoxUart_AbortRx(id) && ABoxUart_Close(id));
+}
+#endif
 
 static unsigned tx_ticks;
 static uint8_t last_byte;
@@ -151,8 +205,12 @@ int main(void)
     const ABoxUartConfig encoder = {ABOX_PRODUCT_BUS_UART_BAUD, 8U, 1U,
                                     ABOX_UART_PARITY_NONE, ABOX_UART_FLOW_NONE, .mode = ABOX_UART_ASYNC};
 #ifdef ABOX_BOARD_V3
+    assert(ABOX_UART_ENABLED_MASK == 0x19U);
     assert(ABoxBoardUart_Prepare(ABOX_BOARD_UART_BUS));
-    assert(direction_ready && tx_ready && rx_ready && irq_ready);
+    assert(direction_ready && tx_ready && rx_ready && !ttl_pins);
+    assert(irq_priority == (1U << UART4_IRQn) && irq_ready == irq_priority);
+#else
+    assert(ABOX_UART_ENABLED_MASK == 0x11U && !ABoxUart_Capabilities(4U));
 #endif
     assert(ABoxUart_Open(1U, &modem) && ABoxUart_IsConfig(1U, &modem));
     assert(ABoxUart_Open(5U, &encoder) && ABoxUart_IsConfig(5U, &encoder));
@@ -164,5 +222,8 @@ int main(void)
     check_baud(5U, encoder.baud, 1875U);
 #endif
     check_encoder();
+#ifdef ABOX_BOARD_V3
+    check_ttl();
+#endif
     return 0;
 }

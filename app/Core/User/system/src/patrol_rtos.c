@@ -7,6 +7,9 @@
 #include "patrol_can_config.h"
 #include "patrol_can_remote.h"
 #include "patrol_phy_remote.h"
+#ifdef ABOX_BOARD_V3
+#include "patrol_a02_port.h"
+#endif
 
 #include <string.h>
 
@@ -320,6 +323,9 @@ static uint8_t patrol_can_healthy(unsigned bus)
 static void Patrol_SafetyControlTask(void *argument)
 {
     TickType_t last_wake = xTaskGetTickCount();
+#if PATROL_T12_FOLLOW_ENABLED
+    PatrolA02Cursor cursor = {0};
+#endif
     (void)argument;
     for (;;)
     {
@@ -344,6 +350,15 @@ static void Patrol_SafetyControlTask(void *argument)
         PatrolCanRemote_Tick(ABox_PortGetTickMs(),
             patrol_can_healthy(1U));
         /* >>>>> PHY-REMOTE: START >>>>> */
+#if PATROL_T12_FOLLOW_ENABLED
+        /* 只消费已配对数据。即使串口任务停滞，下面的 Tick 也独立撤销过期目标。 */
+        PatrolFollowFix fix;
+        uint32_t received_ms = 0U;
+        PatrolA02Event event = PatrolA02Port_ReadFollow(&cursor, &fix, &received_ms);
+        if (event != PATROL_A02_UNCHANGED)
+            PatrolPhyRemote_OnFollowFix(event == PATROL_A02_NEW ? &fix : NULL,
+                                        received_ms, ABox_PortGetTickMs());
+#endif
         PatrolPhyRemote_Tick(ABox_PortGetTickMs(),
             patrol_can_healthy(1U));
         /* <<<<< PHY-REMOTE: END <<<<< */
@@ -596,15 +611,23 @@ static void Patrol_RemoteTask(void *argument)
     }
 }
 
-// 周期输出产品诊断日志。仅在相应诊断配置允许时运行，不在此修改运动控制许可。
+// V3 的 UART5 专用于编码器，复用空闲诊断任务接收 A02，不提交运动目标。
 static void Patrol_DiagTask(void *argument)
 {
     (void)argument;
+#ifdef ABOX_BOARD_V3
+    PatrolA02Receiver receiver = {0};
+    for (;;) {
+        PatrolA02Port_Poll(&receiver);
+        vTaskDelay(pdMS_TO_TICKS(1U));
+    }
+#else
     for (;;)
     {
         AppLog_DebugTask();
         vTaskDelay(pdMS_TO_TICKS(100U));
     }
+#endif
 }
 
 // 周期刷新独立看门狗并执行可选故障注入。故障测试路径按编译开关决定是否故意停止喂狗，正常路径维持主控存活监督。

@@ -6,6 +6,8 @@
 
 历史证据中的 `can2_center_calibration/` 路径保留原样；工具现位于 [tools/can2_center_calibration](../../../tools/can2_center_calibration/README.md)。
 
+2026-12-17 的原始记录保留了迁移前的 `firmware/` 路径。对应的 [1.0.1 V3 固件清单](../../../OUT/patrol-chassis-1.0.1/patrol-chassis-1.0.1-V3/release.manifest.json) 已随版本包移至 `OUT/`。
+
 ## MQTT
 
 | 日期 / 阶段 | 状态 | 版本或 candidate | 入口 | 是否代表当前候选 |

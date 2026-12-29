@@ -1,4 +1,5 @@
 from pathlib import Path
+import os
 import shutil
 import subprocess
 import tempfile
@@ -10,6 +11,12 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class CanRemoteTests(unittest.TestCase):
     def test_real_can2_and_control_service(self):
+        self.run_can_remote(follow=False)
+
+    def test_v3_t12_follow(self):
+        self.run_can_remote(follow=True)
+
+    def run_can_remote(self, follow):
         gcc = shutil.which('gcc')
         self.assertIsNotNone(gcc)
         with tempfile.TemporaryDirectory(prefix='patrol-can2-host-') as directory:
@@ -27,7 +34,18 @@ class CanRemoteTests(unittest.TestCase):
                        str(ROOT / 'app/Core/User/motion/src/chassis_control.c'),
                        str(ROOT / 'app/Core/User/cloud/src/remote_service.c'),
                        str(ROOT / 'app/Core/User/common/src/fixed_point.c'),
-                       str(ROOT / 'app/Core/User/board/src/vehicle_power_output.c'), '-o', str(binary)]
+                       str(ROOT / 'app/Core/User/board/src/vehicle_power_output.c')]
+            if follow:
+                command.extend(['-DPATROL_T12_FOLLOW_ENABLED=1', '-DABOX_BOARD_V3=1',
+                                '-DABOX_MCU_GD32F105=1', '-DABOX_UART_ENABLED_MASK=0x19U',
+                                '-I' + str(ROOT / 'platform/hardware/api/include'),
+                                str(ROOT / 'tests/patrol_a02_port_test.c'),
+                                str(ROOT / 'app/Core/User/board/src/patrol_a02_port.c'),
+                                str(ROOT / 'app/Core/User/motion/src/patrol_a02.c'),
+                                str(ROOT / 'app/Core/User/motion/src/patrol_follow.c')])
+                if os.name != 'nt':
+                    command.append('-lm')
+            command.extend(['-o', str(binary)])
             built = subprocess.run(command, capture_output=True, text=True)
             self.assertEqual(built.returncode, 0, built.stdout + built.stderr)
             result = subprocess.run([str(binary)], capture_output=True, text=True)
